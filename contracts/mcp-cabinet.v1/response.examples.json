@@ -1,0 +1,5 @@
+[
+  {"mode": "guest", "tools": ["account", "report", "findings", "compare_reports", "start_upload", "upload_status"]},
+  {"data": {"error": "not_found", "message": "This item is not available with the current access."}},
+  {"error": "auth_required"}
+]

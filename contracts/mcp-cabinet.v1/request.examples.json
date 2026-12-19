@@ -1,0 +1,5 @@
+[
+  {"operation": "access"},
+  {"operation": "call", "name": "account", "arguments": {}},
+  {"operation": "call", "name": "compare_reports", "arguments": {"before": "a", "after": "b"}}
+]

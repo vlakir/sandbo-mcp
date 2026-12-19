@@ -1,0 +1,1 @@
+"""Sandbo MCP server."""
