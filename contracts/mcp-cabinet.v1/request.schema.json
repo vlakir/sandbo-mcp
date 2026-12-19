@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-transport": "core.sock POST /internal/mcp/v1 request",
+  "type": "object",
+  "oneOf": [
+    {
+      "properties": {"operation": {"const": "access"}},
+      "required": ["operation"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "operation": {"const": "call"},
+        "name": {"type": "string", "pattern": "^[a-z_]{1,64}$"},
+        "arguments": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z_]{1,64}$"},
+          "additionalProperties": {"type": "string", "maxLength": 2048}
+        }
+      },
+      "required": ["operation", "name", "arguments"],
+      "additionalProperties": false
+    }
+  ]
+}

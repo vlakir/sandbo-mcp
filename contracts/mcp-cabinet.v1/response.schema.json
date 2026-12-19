@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-transport": "core.sock POST /internal/mcp/v1 response",
+  "description": "Response envelope only. The MCP server also validates tool-specific fields, nested objects and upload URLs in sandbo_mcp/results.py before returning data to the client.",
+  "type": "object",
+  "oneOf": [
+    {
+      "properties": {
+        "mode": {"enum": ["guest", "account"]},
+        "tools": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_]{1,64}$"}}
+      },
+      "required": ["mode", "tools"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {"data": {"type": "object", "propertyNames": {"not": {"enum": ["instructions", "curl", "upload_command", "prompt", "warning"]}}}},
+      "required": ["data"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {"error": {"type": "string", "pattern": "^[a-z_]{1,64}$"}},
+      "required": ["error"],
+      "additionalProperties": false
+    }
+  ]
+}

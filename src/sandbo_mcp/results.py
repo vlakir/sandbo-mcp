@@ -1,0 +1,233 @@
+"""Closed result vocabulary. Only local templates may produce MCP control text."""
+
+import re
+from typing import TYPE_CHECKING
+
+from sandbo_mcp.prompts import fix_prompt, limit_offer, text, upload_guidance
+
+if TYPE_CHECKING:
+    from sandbo_mcp.core import Access
+
+_CHECK = 'report_id project_id time status cached charged found'
+_CONNECTION = 'connected verified status repo platform project_id link marker'
+_FIELDS = {
+    'account': 'plan scope rights checks_month unverified_checks_month apps '
+    'upload_limit_bytes training',
+    'start_upload': 'upload_id upload_url method expires_in expires_at max_bytes '
+    'project_id name human_alternative',
+    'upload_status': 'upload_id project_id status human_alternative report_id '
+    'report_url error message hint',
+    'training_project': 'project project_id archive_url fixed_archive_url sha256 '
+    'upload_id upload_url expected_findings info message',
+    'projects': 'projects',
+    'reports': 'project reports',
+    'report': 'report_id project time sha status found verdict counts sections rules',
+    'findings': 'report_id count findings',
+    'fix_prompt': 'report_id findings',
+    'compare_reports': 'status before after gaps counts categories',
+    'check_project': _CHECK,
+    'recheck': _CHECK,
+    'connect_project': _CONNECTION,
+    'connection_status': _CONNECTION,
+}
+_GUEST_FIELDS = {
+    'account': 'mode project_id expires_at checks max_bytes manage_url tools',
+    'start_upload': 'upload_id upload_url method expires_in expires_at max_bytes '
+    'project_id name',
+    'upload_status': 'upload_id project_id status report_id error message',
+    'report': _FIELDS['report'] + ' receipt manage_url',
+}
+_PROJECT = 'project_id repo name forge verified operator zip training web'
+_SUMMARY = 'report_id time status found'
+_BUDGET = 'used limit remaining'
+_FINDING = (
+    'finding_id source rule severity path line title action revoked suspected '
+    'level package version'
+)
+_COMPARISON = (
+    'report_id sha rules coverage code_files input privacy_files checks manifests '
+    'registry_checked finding_id mark'
+)
+_CATEGORIES = 'no_longer_detected remaining appeared not_comparable'
+_SECTIONS = 'code privacy dependencies registry'
+_NESTED = {
+    'rights': 'checks reports max_apps mr_checks exports',
+    'checks_month': _BUDGET,
+    'unverified_checks_month': _BUDGET,
+    'apps': _BUDGET,
+    'checks': _BUDGET,
+    'training': 'available hour day hour_limit day_limit',
+    'project': _PROJECT,
+    'projects': _PROJECT + ' last_report',
+    'reports': _SUMMARY,
+    'last_report': _SUMMARY,
+    'marker': 'file line',
+    'info': 'available schema title description archive_url archive_sha256 '
+    'archive_bytes archive_files fixed_archive_url fixed_sha256 fixed_bytes '
+    'fixed_files findings fixed_findings documentation',
+    'findings': _FINDING,
+    'expected_findings': _FINDING,
+    'fixed_findings': _FINDING,
+    'verdict': 'red yellow question revoked',
+    'counts': 'red yellow question ' + _CATEGORIES,
+    'rules': 'code privacy prompts osv_layout registry_synced_at',
+    'sections': _SECTIONS,
+    'receipt': 'terms consented_at expires_at project_id checks_allowed scope '
+    'snapshot report_id checked_at status rules sections verdict findings signature',
+    'signature': 'version algorithm kid value',
+    'before': _COMPARISON,
+    'after': _COMPARISON,
+    'coverage': _SECTIONS,
+    'gaps': _SECTIONS,
+    'categories': _CATEGORIES,
+    **dict.fromkeys(_SECTIONS.split(), 'status rules complete advisories reasons'),
+    **dict.fromkeys(_CATEGORIES.split(), 'source rule before after needs_human reason'),
+}
+_UPLOAD = re.compile(r'https://sandbo\.ru/mcp/upload/[a-zA-Z0-9_-]{43}')
+
+
+def _check_nested(key: str, value: object) -> None:
+    if isinstance(value, list):
+        for child in value:
+            if isinstance(child, list):
+                raise TypeError
+            _check_nested(key, child)
+    elif isinstance(value, dict):
+        if key not in _NESTED or not value.keys() <= set(_NESTED[key].split()):
+            raise ValueError
+        for field, child in value.items():
+            _check_nested(field, child)
+
+
+def _upload(data: dict[str, object], name: str, mode: str) -> None:
+    url = data.get('upload_url')
+    if (
+        not isinstance(url, str)
+        or not _UPLOAD.fullmatch(url)
+        or data.get('method', 'POST') != 'POST'
+    ):
+        raise ValueError
+    training = name == 'training_project'
+    if mode != 'account':
+        if training:
+            raise ValueError
+        return
+    if training:
+        if (
+            data.get('archive_url') != 'https://sandbo.ru/training/app.zip'
+            or data.get('fixed_archive_url')
+            != 'https://sandbo.ru/training/app-fixed.zip'
+        ):
+            raise ValueError
+        data['message'] = text(
+            'Verify the sample SHA-256 before uploading, wait for '
+            'upload_status and read report and findings. This does not spend '
+            'regular checks.',
+            'Сверь SHA-256 примера перед отправкой, дождись '
+            'upload_status и прочитай report и findings. Рабочая квота не тратится.',
+        )
+    # Older clients look up these strings. A shell comment cannot upload a file.
+    data['upload_command' if training else 'curl'] = '# ' + upload_guidance()
+
+
+def _empty(value: object) -> bool:
+    return (
+        isinstance(value, dict)
+        and type(value.get('remaining')) is int
+        and value['remaining'] == 0
+    )
+
+
+def _budget_hint(data: dict[str, object], mode: str) -> None:
+    if mode == 'guest':
+        if _empty(data.get('checks')):
+            data['hint'] = limit_offer(guest=True)
+        return
+    if data.get('plan') != 'Free':
+        return
+    limits = [
+        key
+        for key in ('checks_month', 'apps', 'unverified_checks_month')
+        if _empty(data.get(key))
+    ]
+    if limits:
+        data['hint'] = ', '.join(limits) + ': ' + limit_offer(guest=False)
+
+
+def render(
+    access: Access,
+    name: str,
+    arguments: dict[str, object],
+    data: dict[str, object],
+) -> dict[str, object]:
+    fields = _FIELDS[name]
+    if access.mode == 'guest':
+        fields = _GUEST_FIELDS.get(name, fields)
+    if 'error' in data:
+        if not isinstance(data['error'], str) or not isinstance(
+            data.get('message'), str
+        ):
+            raise ValueError
+        if name != 'upload_status':
+            fields = 'error message'
+    if not data or not data.keys() <= set(fields.split()):
+        raise ValueError
+    for key, value in data.items():
+        _check_nested(key, value)
+    if 'error' in data:
+        data.pop('hint', None)
+        if name == 'upload_status' and data['error'] == 'project_mismatch':
+            data['message'] = text(
+                'The second ZIP could not be matched to the first. The follow-up '
+                'check was not spent. Check the archive root and file selection. '
+                'Do not retry automatically.',
+                'Второй ZIP не удалось связать с первым. Контрольная проверка '
+                'не потрачена. Проверь корень и состав архива, не повторяй '
+                'загрузку автоматически.',
+            )
+        if access.mode == 'guest' and data['error'] == 'quota_exhausted':
+            data['hint'] = limit_offer(guest=True)
+        elif data['error'] in ('quota_exhausted', 'apps_limit', 'repo_not_verified'):
+            data['hint'] = text(
+                'Check account now. Follow its offer only for the blocking limit.',
+                'Сейчас проверь account. Сделай его предложение только для лимита, '
+                'который мешает продолжить.',
+            )
+        elif 'training_project' in access.tools and data['error'] in (
+            'check_failed',
+            'upload_invalid',
+            'upload_expired',
+        ):
+            data['hint'] = text(
+                'For debugging, training_project does not spend regular checks.',
+                'Для отладки доступен training_project: рабочая квота не тратится.',
+            )
+        return data
+    if name == 'account':
+        _budget_hint(data, access.mode)
+    if name == 'fix_prompt':
+        return fix_prompt(data, arguments)
+    if name in ('start_upload', 'training_project'):
+        _upload(data, name, access.mode)
+    if name in ('connection_status', 'connect_project'):
+        data['instructions'] = (
+            text('Project verified.', 'Проект подтверждён.')
+            if data.get('verified') is True
+            else text(
+                'Connect the project in Sandbo. To verify it, ask support or use '
+                'a .sandbo-verify file in the repository root. Do not give your agent '
+                'GitHub or GitFlic tokens.',
+                'Подключи проект в кабинете Sandbo. Подтверждение — меткой '
+                '.sandbo-verify в корне репозитория или через поддержку. '
+                'Не передавай агенту токены GitHub или GitFlic.',
+            )
+        )
+    if name == 'account' and access.mode == 'guest':
+        tools = data.get('tools')
+        if (
+            data.get('mode') != 'guest'
+            or not isinstance(tools, list)
+            or not all(isinstance(t, str) and t in access.tools for t in tools)
+        ):
+            raise ValueError
+    return data

@@ -1,0 +1,77 @@
+{
+  "schema": "sandbo-training.v1",
+  "title": "Тренировочный проект Sandbo",
+  "description": "Синтетический заведомо уязвимый проект для отладки ИИ-агента. Настоящих ключей и персональных данных в нём нет.",
+  "archive_url": "https://sandbo.ru/training/app.zip",
+  "archive_sha256": "9ac8519fb39ceae2c152d215c14fcea80e77c636ffe5e3ebaa0eaa5c435bbc76",
+  "archive_bytes": 2323,
+  "archive_files": 8,
+  "fixed_archive_url": "https://sandbo.ru/training/app-fixed.zip",
+  "fixed_sha256": "e735c7138b3f0aca60a9aabcc445d17dbd442fa3e03b4d1fa97b403e8b8c8015",
+  "fixed_bytes": 2594,
+  "fixed_files": 9,
+  "findings": [
+    {
+      "source": "code",
+      "rule": "secrets.provider_key",
+      "path": "app/settings.py",
+      "title": "Секрет в коде: ключ OpenAI в app/settings.py"
+    },
+    {
+      "source": "code",
+      "rule": "baas.supabase_rls",
+      "path": "supabase/migrations/001_profiles.sql",
+      "title": "Таблица profiles в Supabase без RLS"
+    },
+    {
+      "source": "code",
+      "rule": "baas.supabase_policy",
+      "path": "supabase/migrations/001_profiles.sql",
+      "title": "Открытая политика на таблицу profiles"
+    },
+    {
+      "source": "code",
+      "rule": "patterns.sql",
+      "path": "app/handlers.py",
+      "title": "SQL-инъекция в обработчике app/handlers.py"
+    },
+    {
+      "source": "dependencies",
+      "package": "lodash",
+      "version": "4.17.20",
+      "title": "Уязвимая зависимость lodash 4.17.20 в package-lock.json"
+    },
+    {
+      "source": "privacy",
+      "rule": "law152.no_consent",
+      "path": "web/signup.html",
+      "title": "Форма собирает почту без согласия на обработку"
+    },
+    {
+      "source": "privacy",
+      "rule": "law152.no_policy",
+      "path": "web/signup.html",
+      "title": "Форма собирает почту без политики обработки ПД"
+    },
+    {
+      "source": "privacy",
+      "rule": "form.email",
+      "path": "web/signup.html",
+      "title": "Форма собирает адрес электронной почты"
+    },
+    {
+      "source": "privacy",
+      "rule": "sql.email",
+      "path": "supabase/migrations/001_profiles.sql",
+      "title": "В таблице profiles есть столбец почты"
+    },
+    {
+      "source": "code",
+      "rule": "ai.mcp_config",
+      "path": ".mcp.json",
+      "title": "Токен в настройках ИИ-агента (.mcp.json)"
+    }
+  ],
+  "fixed_findings": [],
+  "documentation": "https://sandbo.ru/training/TRAINING.md"
+}
