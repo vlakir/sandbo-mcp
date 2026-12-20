@@ -2,6 +2,11 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.4.1 — 2026-12-20
+
+The bundled `docs/agent.md` no longer lists the withdrawn dependency study
+page (`/research/dependencies-2026-12-09`); the address now answers 410.
+
 ## 1.4.0 — 2026-12-20
 
 The bundled sample project lists two more expected findings: questions about

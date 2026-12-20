@@ -221,7 +221,6 @@ Junior — 6 приложений, проверки без лимита, до 20
 - https://sandbo.ru/offer — Публичная оферта — Sandbo
 - https://sandbo.ru/privacy — Политика обработки персональных данных — Sandbo
 - https://sandbo.ru/requisites — Реквизиты — Sandbo
-- https://sandbo.ru/research/dependencies-2026-12-09 — Что показали проверки зависимостей 9 декабря 2026 года — Sandbo
 - https://sandbo.ru/rules — Справочник правил — Sandbo
 - https://sandbo.ru/training/ — Тренировочный проект — Sandbo
 - https://sandbo.ru/trust — Твой код и права агента — Sandbo
