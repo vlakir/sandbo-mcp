@@ -26,6 +26,12 @@ SAMPLE_TITLES = {
     'Форма собирает адрес электронной почты': 'Form collects an email address',
     'В таблице profiles есть столбец почты': 'The profiles table has an email column',
     'Токен в настройках ИИ-агента (.mcp.json)': 'Token in agent settings (.mcp.json)',
+    'Свежие версии зависимостей ставятся без карантина': (
+        'Fresh dependency versions are installed with no quarantine'
+    ),
+    'Скрипты установки зависимостей npm не ограничены': (
+        'Install scripts of npm dependencies are not restricted'
+    ),
 }
 
 
@@ -41,7 +47,7 @@ def training_info(raw: str) -> str:
         'A deliberately vulnerable sample for testing agents. It contains '
         'no real keys or personal data.'
     )
-    for row in info.get('findings', []):
+    for row in [*info.get('findings', []), *info.get('fixed_findings', [])]:
         if isinstance(row, dict) and row.get('title') in SAMPLE_TITLES:
             row['title'] = SAMPLE_TITLES[row['title']]
     return json.dumps(info, ensure_ascii=False, allow_nan=False, indent=2)

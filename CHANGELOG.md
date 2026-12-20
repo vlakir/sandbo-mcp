@@ -2,6 +2,14 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.4.0 — 2026-12-20
+
+The bundled sample project lists two more expected findings: questions about
+protection against npm worms (no quarantine for fresh dependency versions,
+install scripts of dependencies not restricted). Both stay in the fixed
+version and are listed in `fixed_findings`; the English view of the sample
+translates their titles too.
+
 ## 1.3.0 — 2026-12-20
 
 `account` may now offer Junior renewal even when checks remain. An explicit
