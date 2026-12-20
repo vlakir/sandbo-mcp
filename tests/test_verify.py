@@ -50,7 +50,7 @@ class Site:
             'register': 'https://sandbo.ru/oauth/register',
             'device': 'https://sandbo.ru/oauth/device',
             'upload_prefix': URL + '/upload/',
-            'version': '1.3.0',
+            'version': '1.4.0',
             'issued_at': now - 10,
             'expires_at': now + 3600,
             'tools': ['first', 'second'],
@@ -61,7 +61,7 @@ class Site:
             self.responses[path] = f'{lang} guide\r\n'.encode()
             self.passport['guides'][lang] = digest(self.responses[path])
             self.results[lang] = {
-                'initialize': {'serverInfo': {'name': 'sandbo', 'version': '1.3.0'}},
+                'initialize': {'serverInfo': {'name': 'sandbo', 'version': '1.4.0'}},
                 'tools/list': {'tools': [{'name': 'second'}, {'name': 'first'}]},
                 'resources/list': {'resources': []},
                 'prompts/list': {

@@ -70,8 +70,33 @@
       "rule": "ai.mcp_config",
       "path": ".mcp.json",
       "title": "Токен в настройках ИИ-агента (.mcp.json)"
+    },
+    {
+      "source": "code",
+      "rule": "supply.no_release_age",
+      "path": "package.json",
+      "title": "Свежие версии зависимостей ставятся без карантина"
+    },
+    {
+      "source": "code",
+      "rule": "supply.no_ignore_scripts",
+      "path": "package.json",
+      "title": "Скрипты установки зависимостей npm не ограничены"
     }
   ],
-  "fixed_findings": [],
+  "fixed_findings": [
+    {
+      "source": "code",
+      "rule": "supply.no_release_age",
+      "path": "package.json",
+      "title": "Свежие версии зависимостей ставятся без карантина"
+    },
+    {
+      "source": "code",
+      "rule": "supply.no_ignore_scripts",
+      "path": "package.json",
+      "title": "Скрипты установки зависимостей npm не ограничены"
+    }
+  ],
   "documentation": "https://sandbo.ru/training/TRAINING.md"
 }
