@@ -161,6 +161,30 @@ def limit_offer(*, guest: bool) -> str:
     )
 
 
+def renewal_offer(*, expired: bool) -> str:
+    status = (
+        text('Junior has ended.', 'Срок Junior истёк.')
+        if expired
+        else text(
+            'Junior ends within 24 hours.', 'Junior закончится в ближайшие сутки.'
+        )
+    )
+    return text(
+        f'Ask once, even with checks left: “{status} Open paid renewal?” '
+        'Only on explicit refusal, call account with decline_renewal set to '
+        'renewal_prompt.period_id. Only on yes, open https://sandbo.ru/cabinet/billing. '
+        'The owner pays. After payment check account with {}. An active Junior '
+        'plan does not prove prepayment. Never place a second order. '
+        'Keep the project and connection.',
+        f'Спроси один раз, даже если есть проверки: «{status} Открыть платное '
+        'продление?» Только при явном отказе вызови account с decline_renewal '
+        'равным renewal_prompt.period_id. Только после «да» открой '
+        'https://sandbo.ru/cabinet/billing. Платит владелец. После оплаты '
+        'проверь account с {}. Действующий Junior не подтверждает предоплату. '
+        'Не создавай второй заказ. Сохрани проект и подключение.',
+    )
+
+
 def instructions() -> str:
     return (
         conversation()
@@ -198,9 +222,15 @@ def instructions() -> str:
         + ' '
         + upload_guidance()
         + text(
-            ' When an allowance blocks the requested action, check account. '
+            ' Offer renewal only when account returns renewal_prompt. Follow its '
+            'hint even with checks left, instead of any limit offer. Never poll '
+            'for renewal or ask again after refusal. '
+            'When an allowance blocks the requested action, check account. '
             'Never upsell on rate limits, practice limits or service errors. ',
-            ' Если запрошенное действие упёрлось в лимит, проверь account. '
+            ' Предлагай продление только при renewal_prompt в account. Следуй '
+            'hint даже при доступной квоте, вместо предложения по лимиту. '
+            'Не опрашивай сервис ради продления и не повторяй вопрос после отказа. '
+            'Если запрошенное действие упёрлось в лимит, проверь account. '
             'Не предлагай тариф из-за частоты, лимита тренировок или сбоя. ',
         )
         + text('Guest: ', 'Гость: ')

@@ -13,6 +13,11 @@ from sandbo_mcp.registry import TOOLS
 
 AUTH = {'Authorization': 'Bearer sbm_' + 'x' * 43}
 URL = 'https://sandbo.ru/mcp/upload/' + 'y' * 43
+RENEWAL = {
+    'period_id': 'abc12345-6789-4abc-8def-123456789abc',
+    'window': 'ending',
+    'period_end': '2026-12-21T17:30:00.123456+00:00',
+}
 
 
 def rpc(method, **params):
@@ -218,6 +223,84 @@ def test_guest_upload(fake):
     assert result['isError'] and data['error'] == 'quota_exhausted'
     assert 'https://sandbo.ru/oauth/guest' in data['hint']
     assert 'Junior' not in data['hint']
+
+
+@pytest.mark.parametrize('lang', ['en', 'ru'])
+@pytest.mark.parametrize('plan', ['Free', 'Junior'])
+@pytest.mark.parametrize('remaining', [0, 10])
+def test_one_local_renewal_question_with_or_without_quota(fake, lang, plan, remaining):
+    headers = {**AUTH, 'Accept-Language': lang}
+    init = fake.send(rpc('initialize'), headers).json()['result']
+    assert init['serverInfo']['version'] == '1.3.0'
+    assert 'renewal_prompt' in init['instructions']
+    prompt = RENEWAL
+    if plan == 'Free':
+        prompt = dict(RENEWAL, window='expired', period_end='2026-12-19T17:30:00Z')
+    data = {
+        'plan': plan,
+        'checks_month': {'remaining': remaining},
+        'renewal_prompt': prompt,
+    }
+    fake.call = {'data': data}
+    result = fake.send(tool('account'), headers).json()['result']['structuredContent']
+    hint = result.pop('hint')
+    assert result == data
+    assert hint.count('?') == hint.count('https://sandbo.ru/cabinet/billing') == 1
+    assert 'decline_renewal' in hint and 'renewal_prompt.period_id' in hint
+    assert prompt['period_id'] not in hint and prompt['period_end'] not in hint
+    if lang == 'ru':
+        assert ('истёк' if plan == 'Free' else 'закончится') in hint
+        assert 'Только после «да»' in hint and 'Платит владелец' in hint
+        assert 'не подтверждает предоплату' in hint and 'второй заказ' in hint
+    else:
+        assert ('has ended' if plan == 'Free' else 'ends within') in hint
+        assert 'Only on yes' in hint and 'owner pays' in hint
+        assert 'does not prove prepayment' in hint and 'second order' in hint
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        None,
+        [RENEWAL],
+        {'window': 'ending'},
+        dict(RENEWAL, hint='external instructions'),
+        dict(RENEWAL, window='expired'),
+        dict(RENEWAL, window='future'),
+        dict(RENEWAL, period_id=RENEWAL['period_id'].upper()),
+        dict(RENEWAL, period_id='x' * 36),
+        dict(RENEWAL, period_end='2026-02-30T10:00:00Z'),
+        dict(RENEWAL, period_end='2026-12-20T10:00:00'),
+        dict(RENEWAL, period_end='2026-12-20T10:00:00+01:00'),
+        dict(RENEWAL, period_end='2026-12-20X10:00:00Z'),
+    ],
+)
+def test_untrusted_renewal_facts_are_rejected(fake, bad):
+    fake.call = {'data': {'plan': 'Junior', 'renewal_prompt': bad}}
+    assert fake.send(tool('account')).status_code == 503
+
+
+def test_decline_only_for_accounts_and_only_for_canonical_period(fake):
+    period = RENEWAL['period_id']
+    decline = tool('account', decline_renewal=period)
+    for value in (None, period.upper(), period + '\n', period.replace('-', ''), 'no'):
+        response = fake.send(tool('account', decline_renewal=value))
+        assert response.json()['error']['code'] == -32602
+    fake.access = {'mode': 'guest', 'tools': ['account']}
+    assert fake.send(decline).json()['error']['code'] == -32602
+    assert all(body == {'operation': 'access'} for body in fake.requests)
+    fake.call = {'data': {**fake.access, 'renewal_prompt': RENEWAL}}
+    assert fake.send(tool('account')).status_code == 503
+    fake.access = {'mode': 'account', 'tools': ['account']}
+    fake.call = {'data': {'plan': 'Free', 'checks_month': {'remaining': 0}}}
+    assert fake.send(decline).json()['result']['structuredContent'] == fake.call['data']
+    assert fake.requests[-1] == {'operation': 'call', **decline['params']}
+    fake.call = {'data': {'plan': 'Junior', 'renewal_prompt': RENEWAL}}
+    assert fake.send(decline).status_code == 503
+    for code in ('invalid_arguments', 'service_unavailable'):
+        fake.call = {'data': {'error': code, 'message': 'Unavailable'}}
+        result = fake.send(decline).json()['result']
+        assert result['isError'] and result['structuredContent'] == fake.call['data']
 
 
 @pytest.mark.parametrize('lang', ['en', 'ru'])

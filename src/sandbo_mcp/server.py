@@ -71,7 +71,7 @@ def _public() -> dict[str, dict[str, object]]:
                 'prompts': {'listChanged': False},
                 'resources': {'subscribe': False, 'listChanged': False},
             },
-            'serverInfo': {'name': 'sandbo', 'version': '1.2.0'},
+            'serverInfo': {'name': 'sandbo', 'version': '1.3.0'},
             'instructions': prompts.instructions(),
         },
         'ping': {},
@@ -294,6 +294,7 @@ async def _private(
     if (
         not isinstance(args, dict)
         or not VALIDATORS[name].is_valid(args)
+        or (access.mode == 'guest' and 'decline_renewal' in args)
         or any(not v.isprintable() or len(v) > MAX_ARGUMENT for v in args.values())
     ):
         return _error(ident, -32602, 'Invalid arguments')

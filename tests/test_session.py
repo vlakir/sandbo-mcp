@@ -147,6 +147,32 @@ def test_account_does_not_keep_long_lived_credentials(cli, wire):
     assert session.load() == {'access_token': TOKEN, 'declarations_enabled': True}
 
 
+def test_account_call_declines_only_explicit_period_and_preserves_session(cli, wire):
+    state = {'access_token': TOKEN, 'declarations_enabled': True}
+    session.save(state)
+    period = 'abc12345-6789-4abc-8def-123456789abc'
+    prompt = {
+        'period_id': period,
+        'window': 'expired',
+        'period_end': '2026-12-19T17:30:00Z',
+    }
+    data = {'plan': 'Free', 'declarations_enabled': True}
+    wire.side_effect = [rpc(**data, renewal_prompt=prompt), rpc(**data)]
+    assert cli('account')['renewal_prompt'] == prompt
+    assert session.load() == state
+    args = {'decline_renewal': period}
+    assert cli('call', 'account', stdin=args) == data
+    assert json.loads(wire.call_args.args[3])['params'] == {
+        'name': 'account',
+        'arguments': args,
+    }
+    assert session.load() == state
+    cli('call', 'account', stdin={'decline_renewal': period.upper()}, failed=True)
+    session.save({**state, 'refresh_token': REFRESH})
+    cli('call', 'account', stdin=args, failed=True)
+    assert wire.call_count == 2
+
+
 def test_guest_rotates_once_and_keeps_ticket(cli, wire, capsys):
     session.save({'client_id': CLIENT, 'device_code': DEVICE})
     rotated = dict(

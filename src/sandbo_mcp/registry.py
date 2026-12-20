@@ -5,7 +5,10 @@ ENGLISH = {
         'Check permissions and budget before spending a check. Guests see the project, '
         'expiry and remaining checks. Accounts see token scopes, plan, monthly limits, '
         'project slots, upload size and training allowance. Everyone sees '
-        'declarations_enabled (whether the declaration journal is enabled).'
+        'declarations_enabled (whether the declaration journal is enabled). '
+        'Call with {}. Only with renewal_prompt, follow hint even with checks left. '
+        'Only on explicit refusal call account with decline_renewal set to '
+        'renewal_prompt.period_id (accounts only).'
     ),
     'start_upload': (
         'Get a single-use URL for a ZIP upload (POST, 20 MiB, up to 15 minutes). '
@@ -88,10 +91,22 @@ TOOLS: list[dict[str, object]] = [
         'Для аккаунта — тариф, права токена, остатки обеих квот (checks_month и '
         'unverified_checks_month), приложения, лимит загрузки и остаток '
         'тренировочных проверок. Для всех — declarations_enabled (включён ли '
-        'журнал заявлений). Вызови до траты квоты.',
-        'arguments': [],
-        'errors': ['login_required', 'service_unavailable'],
-        'schema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
+        'журнал заявлений). Вызови с {} до траты квоты. При renewal_prompt следуй '
+        'hint даже при доступной квоте. Только при явном отказе вызови account с '
+        'decline_renewal равным renewal_prompt.period_id (не для гостя).',
+        'arguments': ['decline_renewal'],
+        'errors': ['invalid_arguments', 'login_required', 'service_unavailable'],
+        'schema': {
+            'type': 'object',
+            'properties': {
+                'decline_renewal': {
+                    'type': 'string',
+                    'pattern': '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+                    'maxLength': 36,
+                },
+            },
+            'additionalProperties': False,
+        },
     },
     {
         'name': 'start_upload',
