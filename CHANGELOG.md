@@ -2,7 +2,19 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
-## 1.0.0 — Release candidate
+## 1.1.0 — 2026-12-20
+
+Use the optional temporary MCP client in the current chat without installing
+packages or writing project settings. The owner approves access in a browser.
+Open the verified link with the code already filled in to connect an
+existing account or continue as a guest. Renew guest access within the
+original 24 hours and distinguish expired uploads, invalid archives,
+idempotency conflicts and rate limits without exposing server messages.
+
+Ask for a separate project declaration tied to the exact snapshot. Explain
+indefinite record retention before asking. This does not grant access.
+
+## 1.0.0
 
 - Check the hosted service before connecting. `verify.py` compares its
   public replies and guide with a signed snapshot using the release key.

@@ -1,5 +1,6 @@
 [
   {"mode": "guest", "tools": ["account", "report", "findings", "compare_reports", "start_upload", "upload_status"]},
   {"data": {"error": "not_found", "message": "This item is not available with the current access."}},
+  {"data":{"project_id":"demo","report_id":"report1","status":"complete","cached":false,"charged":true,"declaration":{"operation":"ddf16169e94d402a91137d44c1981576","ownership":"declared-v1","repo_name":"no-personal-data-v1","received_at":"2026-12-19T12:00:00+00:00","snapshot":"0123456789abcdef0123456789abcdef01234567"}}},
   {"error": "auth_required"}
 ]

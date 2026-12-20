@@ -4,13 +4,19 @@ ENGLISH = {
     'account': (
         'Check permissions and budget before spending a check. Guests see the project, '
         'expiry and remaining checks. Accounts see token scopes, plan, monthly limits, '
-        'project slots, upload size and training allowance.'
+        'project slots, upload size and training allowance. Everyone sees '
+        'declarations_enabled (whether the declaration journal is enabled).'
     ),
     'start_upload': (
         'Get a single-use URL for a ZIP upload (POST, 20 MiB, up to 15 minutes). '
         'Use project_id for a new snapshot of an existing ZIP project, or name for '
         'a new archive. Keep the URL private. Requesting a URL does not '
-        'spend a check.'
+        'spend a check. Always get separate consent to share code. Check '
+        'account.declarations_enabled: if false or training, omit ownership and '
+        'sha256. If true for a non-training ZIP, only after an explicit yes for '
+        'this version send ownership=declared-v1 with the final ZIP’s sha256. '
+        'Save the declaration with the report. On refusal never retry without '
+        'a declaration.'
     ),
     'upload_status': (
         'Look up an upload by upload_id. The status is pending, running, done '
@@ -49,13 +55,21 @@ ENGLISH = {
     ),
     'recheck': (
         'Check the same snapshot under current rules. Cached results are free. '
-        'A Git check with new rules can spend quota. ZIPs are not stored: use '
+        'With declarations enabled, a Git cache miss returns check_failed: '
+        'get confirmations and call check_project with the same sha. Otherwise '
+        'a Git check can spend quota. ZIPs are not stored: use '
         'start_upload with the same project_id for a new archive or new rules.'
     ),
     'check_project': (
         'Check the branch tip or a specific commit (sha) of a Git project. For '
         'unverified public projects this counts toward both checks_month and '
-        'unverified_checks_month.'
+        'unverified_checks_month. Always get separate consent to share code. Check '
+        'account.declarations_enabled: if false, omit ownership and repo_name. '
+        'If true, only after an explicit yes for this project and '
+        'commit, send ownership=declared-v1 with the full sha and repo_name='
+        'no-personal-data-v1 after separate confirmation that the repository name '
+        'does not contain the owner’s personal data. Save the declaration with '
+        'the report. On refusal never retry without a declaration.'
     ),
     'connect_project': (
         'Get a link and instructions to connect a GitHub or GitFlic project. '
@@ -73,7 +87,8 @@ TOOLS: list[dict[str, object]] = [
         'description': 'Для гостя — mode=guest, остаток проверок, срок и project_id. '
         'Для аккаунта — тариф, права токена, остатки обеих квот (checks_month и '
         'unverified_checks_month), приложения, лимит загрузки и остаток '
-        'тренировочных проверок. Вызови до траты квоты.',
+        'тренировочных проверок. Для всех — declarations_enabled (включён ли '
+        'журнал заявлений). Вызови до траты квоты.',
         'arguments': [],
         'errors': ['login_required', 'service_unavailable'],
         'schema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
@@ -84,8 +99,13 @@ TOOLS: list[dict[str, object]] = [
         '/mcp/upload/<секрет>, 20 МиБ, до 15 минут). Не раскрывай адрес. '
         'project_id — догрузка версии в существующий ZIP-проект; name — имя '
         'нового архива. Квота только предпроверяется, списывается за '
-        'состоявшуюся проверку.',
-        'arguments': ['project_id', 'name'],
+        'состоявшуюся проверку. Всегда отдельно получи согласие на передачу кода. '
+        'Проверь account.declarations_enabled: при false или для тренировки '
+        'пропусти ownership и sha256. При true для рабочего ZIP после явного «да» '
+        'для этой версии передай ownership=declared-v1 вместе с sha256 готового ZIP. '
+        'Сохрани declaration вместе с отчётом. После отказа не повторяй запрос '
+        'без заявления.',
+        'arguments': ['project_id', 'name', 'ownership', 'sha256'],
         'errors': [
             'login_required',
             'service_unavailable',
@@ -100,7 +120,14 @@ TOOLS: list[dict[str, object]] = [
             'properties': {
                 'project_id': {'type': 'string'},
                 'name': {'type': 'string', 'maxLength': 80},
+                'ownership': {'type': 'string', 'enum': ['declared-v1']},
+                'sha256': {
+                    'type': 'string',
+                    'pattern': '^[0-9a-f]{64}$',
+                    'maxLength': 64,
+                },
             },
+            'dependentRequired': {'ownership': ['sha256'], 'sha256': ['ownership']},
             'additionalProperties': False,
         },
     },
@@ -250,7 +277,9 @@ TOOLS: list[dict[str, object]] = [
         'name': 'recheck',
         'description': 'Повторная проверка того же содержимого (коммита или архива) '
         'при текущих правилах: кэш бесплатно. Для Git-коммита при новых правилах '
-        '— обычная проверка с квотой. Архив не хранится: новый архив или '
+        'при включённом журнале вместо запуска вернётся check_failed: '
+        'получи подтверждения и вызови check_project с тем же sha. Без журнала '
+        'возможна проверка с квотой. Архив не хранится: новый архив или '
         'изменённые правила для ZIP — start_upload с тем же project_id.',
         'arguments': ['report_id'],
         'errors': [
@@ -275,8 +304,14 @@ TOOLS: list[dict[str, object]] = [
         'description': 'Проверить Git-проект по project_id: вершину ветки или '
         'указанный коммит sha, как «Проверить сейчас» в кабинете. '
         'Неподтверждённый публичный проект тратит обе квоты (checks_month и '
-        'unverified_checks_month).',
-        'arguments': ['project_id', 'sha'],
+        'unverified_checks_month). Всегда отдельно получи согласие на передачу кода. '
+        'Проверь account.declarations_enabled: при false пропусти ownership и '
+        'repo_name. При true только после явного «да» для этого проекта '
+        'и коммита передай ownership=declared-v1 с полным sha и repo_name='
+        'no-personal-data-v1 после отдельного подтверждения, что в названии '
+        'репозитория нет персональных данных владельца. Сохрани declaration '
+        'вместе с отчётом. После отказа не повторяй запрос без заявления.',
+        'arguments': ['project_id', 'sha', 'ownership', 'repo_name'],
         'errors': [
             'invalid_arguments',
             'login_required',
@@ -291,7 +326,13 @@ TOOLS: list[dict[str, object]] = [
             'type': 'object',
             'properties': {
                 'project_id': {'type': 'string'},
-                'sha': {'type': 'string', 'pattern': '^[0-9a-f]{40}$'},
+                'sha': {'type': 'string', 'pattern': '^[0-9a-f]{40}$', 'maxLength': 40},
+                'repo_name': {'type': 'string', 'enum': ['no-personal-data-v1']},
+                'ownership': {'type': 'string', 'enum': ['declared-v1']},
+            },
+            'dependentRequired': {
+                'ownership': ['sha', 'repo_name'],
+                'repo_name': ['ownership'],
             },
             'required': ['project_id'],
             'additionalProperties': False,

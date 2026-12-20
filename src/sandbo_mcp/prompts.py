@@ -85,6 +85,51 @@ def upload_guidance() -> str:
     )
 
 
+def ownership_guidance() -> str:
+    notice = text(
+        'Check account.declarations_enabled first. Always get separate consent '
+        'to share code. On refusal stop; never retry without a declaration. '
+        'If false or training, do not request or send a declaration: omit '
+        'ownership, sha256 and repo_name. If unknown, stop. Only if true for '
+        'a non-training project, follow these steps: '
+        'Before asking, explain that the declaration and outcome are kept '
+        'indefinitely, even after account deletion, with the Git URL and commit '
+        'or a keyed ZIP fingerprint. ',
+        'Сначала проверь account.declarations_enabled. Всегда получай отдельное '
+        'согласие на передачу кода. После отказа остановись, не повторяй запрос '
+        'без заявления. При false или для тренировки не запрашивай и не отправляй '
+        'заявление: пропусти ownership, sha256 и repo_name. Если флаг неизвестен, '
+        'остановись. Только при true для рабочего проекта действуй так: '
+        'До вопроса предупреди: заявление и исход хранятся бессрочно, даже '
+        'после удаления аккаунта. Для Git сохраняются адрес и коммит, '
+        'для ZIP — защищённый отпечаток. ',
+    )
+    return notice + text(
+        'Show the project and exact version, then ask: “Sandbo asks you to confirm '
+        'that this is your project. Send confirmation?” Stop unless the owner '
+        'explicitly says yes. Ask again for each new version. Never attach the '
+        'conversation. For Git show the full URL and ask separately: '
+        '“Do you confirm that the repository name contains none of your personal '
+        'data?” Only after an explicit yes include repo_name=no-personal-data-v1; '
+        'otherwise stop. Send ownership=declared-v1 with the final ZIP’s sha256 '
+        '(start_upload, 64 lowercase hex digits) or the commit sha (check_project, '
+        '40 lowercase hex digits). Save the returned declaration with the report. '
+        'This does not verify ownership, change permissions or plans, or grant '
+        'guests Git access.',
+        'Покажи проект и точную версию, затем спроси: «Sandbo просит подтвердить, '
+        'что это твой проект. Отправить подтверждение?» Без явного «да» остановись. '
+        'Для новой версии спроси заново. Не прикладывай переписку. '
+        'Для Git покажи полный адрес и отдельно спроси: «Подтверждаешь, что '
+        'в названии репозитория нет твоих персональных данных?» Только после '
+        'явного «да» добавь repo_name=no-personal-data-v1, иначе остановись. '
+        'Передай ownership=declared-v1 вместе с sha256 готового ZIP (start_upload, '
+        '64 знака) или sha коммита (check_project, 40 знаков), только цифры и a–f '
+        'в нижнем регистре. Сохрани declaration из ответа вместе с отчётом. '
+        'Заявление не подтверждает владение на площадке, не меняет права и тариф '
+        'и не открывает гостю доступ к Git.',
+    )
+
+
 def training_access() -> str:
     return text(
         'Only accounts can run training_project. Guests can read the public '
@@ -119,6 +164,8 @@ def limit_offer(*, guest: bool) -> str:
 def instructions() -> str:
     return (
         conversation()
+        + ' '
+        + ownership_guidance()
         + ' '
         + text(
             'Sandbo checks projects for common security issues. Before sharing a '
@@ -166,17 +213,7 @@ def instructions() -> str:
 def _description(tool: dict[str, object]) -> str:
     name = str(tool['name'])
     if name == 'start_upload':
-        return (
-            text(
-                'Get a single-use URL for a ZIP (20 MiB, up to 15 minutes). Use '
-                'project_id for a new snapshot or name for a new archive. Requesting '
-                'a URL does not spend a check. ',
-                'Получить одноразовый адрес для ZIP (20 МиБ, до 15 минут). Укажи '
-                'project_id для новой версии или name для нового архива. Выдача '
-                'адреса не расходует проверку. ',
-            )
-            + upload_guidance()
-        )
+        return text(ENGLISH[name], str(tool['description'])) + ' ' + upload_guidance()
     if name == 'training_project':
         return training_access() + text(
             ' Returns the sample URL, SHA-256, expected findings and a single-use '
@@ -251,9 +288,10 @@ def resources() -> list[dict[str, object]]:
 
 
 def prompt_text(name: str, arguments: dict[str, object]) -> str:
-    return ' '.join(
-        (conversation(), _template(name, arguments.get('name')), upload_guidance())
-    )
+    parts = [conversation(), _template(name, arguments.get('name'))]
+    if name != 'training':
+        parts.append(ownership_guidance())
+    return ' '.join([*parts, upload_guidance()])
 
 
 def _template(name: str, archive: object) -> str:

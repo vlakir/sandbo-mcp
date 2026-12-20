@@ -28,6 +28,13 @@ it doesn't authorize commands, edits, payments or transfers.
 
 “Check my project” means read and report. It doesn't mean edit files.
 
+Check `account.declarations_enabled`. If false, skip the declaration questions
+in steps 3 and 5 and omit `ownership`, `repo_name` and `sha256`. Still show the
+exact version and get separate permission to share code. Stop if the flag is
+unknown or the declaration fails. Never retry a rejected request without it.
+If true, Git `recheck` only returns cached reports. For a fresh check of that
+commit, get confirmations and use `check_project` with the same `sha`.
+
 1. Identify the version the owner wants checked. For local work, including
    uncommitted changes, use a ZIP. A pushed commit may be out of date.
    For an already connected repository, use `check_project` only if the
@@ -35,8 +42,34 @@ it doesn't authorize commands, edits, payments or transfers.
 2. Show the root, file list, exclusions, archive size and destination.
    Leave out `.git`, `.env`, credentials, dumps, real user data, caches,
    installed dependencies and links outside the project. If in doubt, ask.
-3. Wait for the owner's approval. If they decline, stop. Browser sign-in
-   grants access to Sandbo; it doesn't approve the contents of a ZIP.
+3. Show the project and exact version (the final ZIP's SHA-256 or the full
+   commit SHA). Before asking, explain that the declaration and outcome are
+   kept indefinitely for disputes, even after account deletion, with the Git
+   URL and commit or a keyed ZIP fingerprint. This applies to guests and all
+   plans. Ask:
+   “Sandbo asks you to confirm that this is your project. Send confirmation?”
+   Stop unless the owner explicitly says yes.
+4. Get separate consent to share the code. Browser sign-in grants neither
+   approval. Ask again if the project or version changes, including for a
+   follow-up check. Never attach the conversation. For training, skip the
+   ownership question and never send a declaration.
+
+5. For Git only, show the full URL including the owner. Ask separately:
+   “Do you confirm that the repository name contains none of your personal
+   data?” Stop unless the user explicitly says yes. Never infer this answer.
+   It covers only the name, not the entire URL.
+
+When enabled, after all approvals, send `ownership="declared-v1"` in the authorized call:
+
+* `start_upload`: include `sha256` of the exact ZIP bytes (64 lowercase hex
+  digits). Send these two fields only together.
+* `check_project`: include `repo_name="no-personal-data-v1"`, `project_id`
+  and an explicit commit `sha`
+  (40 lowercase hex digits), not a branch name.
+
+Save the `declaration` object returned by `start_upload` or `check_project`
+with the report. It doesn't verify repository ownership, change permissions,
+plans or quotas, or grant guests Git access.
 
 ## Run the check
 

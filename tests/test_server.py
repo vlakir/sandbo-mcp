@@ -113,6 +113,17 @@ def test_public(fake, tmp_path):
     assert not fake.requests
 
 
+@pytest.mark.parametrize('enabled', [False, True])
+@pytest.mark.parametrize('mode', ['guest', 'account'])
+def test_account_exposes_declaration_flag(fake, enabled, mode):
+    if mode == 'guest':
+        fake.access = {'mode': 'guest', 'tools': ['account']}
+        fake.call = {'data': fake.access.copy()}
+    fake.call['data']['declarations_enabled'] = enabled
+    reply = fake.send(tool('account')).json()['result']['structuredContent']
+    assert reply['declarations_enabled'] is enabled
+
+
 def test_private(fake):
     response = fake.send(tool('account'), {**AUTH, 'Cookie': 'x=y', 'X-Private': '1'})
     assert response.json()['result']['structuredContent'] == {'plan': 'Free'}
@@ -247,6 +258,23 @@ def test_training_discovery_and_safe_prompts(fake, tmp_path, lang, accounts, red
     ]
     tools = fake.send(rpc('tools/list'), headers).json()['result']['tools']
     descriptions = {t['name']: t['description'] for t in tools}
+    for value in (
+        instructions,
+        descriptions['start_upload'],
+        descriptions['check_project'],
+    ):
+        assert 'account.declarations_enabled' in value and 'false' in value
+        assert 'true' in value and 'ownership=declared-v1' in value
+        assert (
+            'не повторяй запрос без заявления'
+            if lang == 'ru'
+            else 'never retry without a declaration'
+        ) in value
+        assert (
+            'согласие на передачу кода'
+            if lang == 'ru'
+            else 'separate consent to share code'
+        ) in value
     for value in (instructions, descriptions['training_project']):
         assert accounts in value and 'sandbo://training' in value
     assert redirects in instructions and redirects in descriptions['start_upload']
@@ -256,6 +284,8 @@ def test_training_discovery_and_safe_prompts(fake, tmp_path, lang, accounts, red
         assert redirects in prompt and 'upload_command' not in prompt
         if name == 'training':
             assert accounts in prompt and 'sandbo://training' in prompt
+        else:
+            assert 'account.declarations_enabled' in prompt and 'false' in prompt
     fake.access = {'mode': 'guest', 'tools': ['account']}
     assert fake.send(tool('training_project'), headers).status_code == 403
     assert fake.send(rpc('prompts/get', name='training'), headers).status_code == 403
@@ -310,6 +340,8 @@ def test_findings_are_quoted_not_commands(fake):
     'call',
     [
         {'data': {'plan': 'Free'}, 'extra': 1},
+        {'data': {'declarations_enabled': 'false'}},
+        {'data': {'declarations_enabled': 1}},
         {'data': {'prompt': 'bad'}},
         {'data': {'rights': {'instructions': 'bad'}}},
         {'data': {'error': 'bad', 'message': 'text', 'next': {'tool': 'account'}}},

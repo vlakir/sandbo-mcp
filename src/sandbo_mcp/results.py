@@ -12,10 +12,10 @@ _CHECK = 'report_id project_id time status cached charged found'
 _CONNECTION = 'connected verified status repo platform project_id link marker'
 _FIELDS = {
     'account': 'plan scope rights checks_month unverified_checks_month apps '
-    'upload_limit_bytes training',
+    'upload_limit_bytes training declarations_enabled',
     'start_upload': 'upload_id upload_url method expires_in expires_at max_bytes '
-    'project_id name human_alternative',
-    'upload_status': 'upload_id project_id status human_alternative report_id '
+    'project_id name human_alternative declaration',
+    'upload_status': 'upload_id project_id status human_alternative report_id declaration '
     'report_url error message hint',
     'training_project': 'project project_id archive_url fixed_archive_url sha256 '
     'upload_id upload_url expected_findings info message',
@@ -25,16 +25,17 @@ _FIELDS = {
     'findings': 'report_id count findings',
     'fix_prompt': 'report_id findings',
     'compare_reports': 'status before after gaps counts categories',
-    'check_project': _CHECK,
+    'check_project': _CHECK + ' declaration',
     'recheck': _CHECK,
     'connect_project': _CONNECTION,
     'connection_status': _CONNECTION,
 }
 _GUEST_FIELDS = {
-    'account': 'mode project_id expires_at checks max_bytes manage_url tools',
+    'account': 'mode project_id expires_at checks max_bytes manage_url tools '
+    'declarations_enabled',
     'start_upload': 'upload_id upload_url method expires_in expires_at max_bytes '
-    'project_id name',
-    'upload_status': 'upload_id project_id status report_id error message',
+    'project_id name declaration',
+    'upload_status': 'upload_id project_id status report_id error message declaration',
     'report': _FIELDS['report'] + ' receipt manage_url',
 }
 _PROJECT = 'project_id repo name forge verified operator zip training web'
@@ -73,7 +74,8 @@ _NESTED = {
     'rules': 'code privacy prompts osv_layout registry_synced_at',
     'sections': _SECTIONS,
     'receipt': 'terms consented_at expires_at project_id checks_allowed scope '
-    'snapshot report_id checked_at status rules sections verdict findings signature',
+    'snapshot report_id checked_at status rules sections verdict findings signature declaration',
+    'declaration': 'operation ownership received_at snapshot repo_name',
     'signature': 'version algorithm kid value',
     'before': _COMPARISON,
     'after': _COMPARISON,
@@ -204,6 +206,10 @@ def render(
             )
         return data
     if name == 'account':
+        if 'declarations_enabled' in data and not isinstance(
+            data['declarations_enabled'], bool
+        ):
+            raise ValueError
         _budget_hint(data, access.mode)
     if name == 'fix_prompt':
         return fix_prompt(data, arguments)
