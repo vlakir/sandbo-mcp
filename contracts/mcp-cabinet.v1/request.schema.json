@@ -14,7 +14,7 @@
         "name": {"type": "string", "pattern": "^[a-z_]{1,64}$"},
         "arguments": {
           "type": "object",
-          "propertyNames": {"pattern": "^[a-z_]{1,64}$"},
+          "propertyNames": {"pattern": "^([a-z_]{1,64}|sha256)$"},
           "additionalProperties": {"type": "string", "maxLength": 2048}
         }
       },

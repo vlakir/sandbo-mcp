@@ -14,6 +14,14 @@ for private calls, a bearer token. It sees the reply too, including findings
 and file names. It can't browse your disk or read the rest of your chat.
 Your agent may have broader access.
 
+For a project declaration, your agent asks about ownership separately from
+permission to send code. For Git it also shows the full URL and asks whether
+the repository name contains none of your personal data. Sandbo retains
+the declarations and outcome indefinitely for disputes, even after account
+deletion. The record includes the Git URL and commit or a keyed fingerprint
+of the ZIP. A URL can still identify a person. This applies to guests and
+all plans. The agent must not attach the conversation.
+
 `start_upload` asks for a single-use address. It **doesn't send the ZIP**.
 If you approve the upload, the client sends the archive directly to Sandbo's
 upload service. Ask to see the file list first. Leave out keys, `.env`, Git
@@ -39,6 +47,22 @@ from the remote server. It checks the signed passport, the selected guide
 and the discovery replies without signing in or reading your project.
 Stop on any mismatch. Passing this check doesn't verify later replies,
 the scanner or the code running on the host. It doesn't change your client.
+
+## Use MCP without changing your project's settings
+
+If the current chat cannot attach a temporary MCP server, use the
+[standalone client](session.py) in a fresh private directory (mode `0700`)
+outside the project. Use the same trusted release and prerequisites as above.
+Run `python3 -I session.py login`, open `verification_uri_complete` on
+sandbo.ru and check the code against `user_code`. If the link doesn't work,
+enter the code at `verification_uri`. Approve access to your account or
+continue as a guest. Then run `python3 -I session.py account` in the same
+directory. Check the mode and remaining allowance before continuing.
+For guests only, the client keeps a rotating refresh token in the private
+session file. Renewing access does not extend the original 24 hours.
+Do not share the directory, put it in a ZIP, or paste tokens into the chat.
+Run `python3 -I session.py close` and remove the temporary directory when
+done. Local cleanup does not revoke the grant on the server.
 
 ## Try discovery on your own machine
 
