@@ -2,6 +2,13 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.2.0 — 2026-12-20
+
+The agent guide no longer lists rule versions, report groups and kinds of
+personal data. They change with every new rule and live on
+https://sandbo.ru/rules, so a new rule no longer changes this client or its
+signed snapshot.
+
 ## 1.1.0 — 2026-12-20
 
 Use the optional temporary MCP client in the current chat without installing
