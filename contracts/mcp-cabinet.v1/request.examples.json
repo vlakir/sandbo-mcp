@@ -1,6 +1,7 @@
 [
   {"operation": "access"},
   {"operation": "call", "name": "account", "arguments": {}},
+  {"operation": "call", "name": "account", "arguments": {"decline_renewal":"a97b513e-e11d-404a-981b-b4e788dc3500"}},
   {"operation": "call", "name": "start_upload", "arguments": {"ownership":"declared-v1","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}},
   {"operation": "call", "name": "check_project", "arguments": {"project_id":"demo","ownership":"declared-v1","repo_name":"no-personal-data-v1","sha":"0123456789abcdef0123456789abcdef01234567"}},
   {"operation": "call", "name": "compare_reports", "arguments": {"before": "a", "after": "b"}}

@@ -114,6 +114,19 @@ after approval. No account is needed for the second check.
 
 That finishes a check-only request. Ask before preparing any changes.
 
+## Junior renewal
+
+Check `account` when using Sandbo. Only a fresh `renewal_prompt` warrants a
+reminder, even with quota left. Ask once instead of suggesting an upgrade:
+“Junior ends soon. Open renewal?” (`ending`) or “Junior ended and you are
+on Free. Open Junior renewal?” (`expired`). Do not schedule reminders.
+On explicit refusal, call `account` with `decline_renewal` set to the
+prompt's `period_id`. Do not claim a failed refusal was saved.
+Only with consent open https://sandbo.ru/cabinet/billing. The owner pays.
+Check `account` again using the same connection and keep the project.
+An existing Junior plan does not prove prepayment. Check the order and
+dates in the cabinet rather than asking for a second payment.
+
 ## When a limit gets in the way
 
 Don't wait for the owner to ask. Check `account` before a new check and

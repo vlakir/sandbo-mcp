@@ -1,9 +1,17 @@
 """Closed result vocabulary. Only local templates may produce MCP control text."""
 
 import re
+from datetime import datetime
 from typing import TYPE_CHECKING
+from uuid import UUID
 
-from sandbo_mcp.prompts import fix_prompt, limit_offer, text, upload_guidance
+from sandbo_mcp.prompts import (
+    fix_prompt,
+    limit_offer,
+    renewal_offer,
+    text,
+    upload_guidance,
+)
 
 if TYPE_CHECKING:
     from sandbo_mcp.core import Access
@@ -12,7 +20,7 @@ _CHECK = 'report_id project_id time status cached charged found'
 _CONNECTION = 'connected verified status repo platform project_id link marker'
 _FIELDS = {
     'account': 'plan scope rights checks_month unverified_checks_month apps '
-    'upload_limit_bytes training declarations_enabled',
+    'upload_limit_bytes training declarations_enabled renewal_prompt',
     'start_upload': 'upload_id upload_url method expires_in expires_at max_bytes '
     'project_id name human_alternative declaration',
     'upload_status': 'upload_id project_id status human_alternative report_id declaration '
@@ -52,6 +60,7 @@ _COMPARISON = (
 _CATEGORIES = 'no_longer_detected remaining appeared not_comparable'
 _SECTIONS = 'code privacy dependencies registry'
 _NESTED = {
+    'renewal_prompt': 'period_id window period_end',
     'rights': 'checks reports max_apps mr_checks exports',
     'checks_month': _BUDGET,
     'unverified_checks_month': _BUDGET,
@@ -140,6 +149,33 @@ def _empty(value: object) -> bool:
     )
 
 
+def _renewal_hint(plan: object, prompt: object) -> str:
+    if not isinstance(prompt, dict) or prompt.keys() != {
+        'period_id',
+        'window',
+        'period_end',
+    }:
+        raise ValueError
+    period = prompt['period_id']
+    end = prompt['period_end']
+    window = prompt['window']
+    if (
+        (plan, window) not in (('Junior', 'ending'), ('Free', 'expired'))
+        or not isinstance(period, str)
+        or len(period) != 36
+        or str(UUID(period)) != period
+        or not isinstance(end, str)
+        or not re.fullmatch(
+            r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}'
+            r'(?:\.[0-9]{1,6})?(?:Z|\+00:00)',
+            end,
+        )
+    ):
+        raise ValueError
+    datetime.fromisoformat(end)  # Reject invalid dates and times too.
+    return renewal_offer(expired=window == 'expired')
+
+
 def _budget_hint(data: dict[str, object], mode: str) -> None:
     if mode == 'guest':
         if _empty(data.get('checks')):
@@ -191,9 +227,10 @@ def render(
             data['hint'] = limit_offer(guest=True)
         elif data['error'] in ('quota_exhausted', 'apps_limit', 'repo_not_verified'):
             data['hint'] = text(
-                'Check account now. Follow its offer only for the blocking limit.',
-                'Сейчас проверь account. Сделай его предложение только для лимита, '
-                'который мешает продолжить.',
+                'Check account now. Follow renewal_prompt first; otherwise only '
+                'address the blocking limit.',
+                'Сейчас проверь account. Приоритет у renewal_prompt, иначе '
+                'предлагай только решение для мешающего лимита.',
             )
         elif 'training_project' in access.tools and data['error'] in (
             'check_failed',
@@ -210,7 +247,12 @@ def render(
             data['declarations_enabled'], bool
         ):
             raise ValueError
-        _budget_hint(data, access.mode)
+        if 'renewal_prompt' in data:
+            if 'decline_renewal' in arguments:
+                raise ValueError
+            data['hint'] = _renewal_hint(data.get('plan'), data['renewal_prompt'])
+        elif 'decline_renewal' not in arguments:
+            _budget_hint(data, access.mode)
     if name == 'fix_prompt':
         return fix_prompt(data, arguments)
     if name in ('start_upload', 'training_project'):

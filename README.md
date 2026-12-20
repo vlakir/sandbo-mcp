@@ -64,6 +64,15 @@ Do not share the directory, put it in a ZIP, or paste tokens into the chat.
 Run `python3 -I session.py close` and remove the temporary directory when
 done. Local cleanup does not revoke the grant on the server.
 
+If `account` returns `renewal_prompt`, ask once about paid Junior renewal,
+even if checks remain. Don't ask a second question about the limit. Only
+on explicit refusal run `python3 -I session.py call account` with
+`{"decline_renewal":"<period_id>"}` on stdin, using the ID from that prompt.
+This stops reminders for that period across chats. Only on yes, open
+https://sandbo.ru/cabinet/billing. The owner pays. Check `account` again
+after payment. An active Junior plan doesn't prove prepayment; never place
+a second order. Keep the project and connection.
+
 ## Try discovery on your own machine
 
 With Python 3.14 and [uv](https://docs.astral.sh/uv/), run these commands

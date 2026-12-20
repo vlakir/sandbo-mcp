@@ -288,6 +288,14 @@ def ticket(data: Object, digest: str) -> Object:
 
 
 def call(state: Object, name: str, args: Object) -> Object:
+    if name == 'account' and args:
+        require('refresh_token' not in state and args.keys() == {'decline_renewal'})
+        period = args['decline_renewal']
+        require(
+            isinstance(period, str)
+            and re.fullmatch('[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', period)
+            is not None
+        )
     if 'refresh_token' in state and time.time() >= state['expires_at']:
         renew(state)
     elif 'refresh_token' in state and name == 'account':

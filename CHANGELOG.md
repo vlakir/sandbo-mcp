@@ -2,6 +2,12 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.3.0 — 2026-12-20
+
+`account` may now offer Junior renewal even when checks remain. An explicit
+decline applies across chats for that paid period. Only the owner pays.
+Existing calls with `{}` still work.
+
 ## 1.2.0 — 2026-12-20
 
 The agent guide no longer lists rule versions, report groups and kinds of
