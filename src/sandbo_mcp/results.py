@@ -16,7 +16,7 @@ from sandbo_mcp.prompts import (
 if TYPE_CHECKING:
     from sandbo_mcp.core import Access
 
-_CHECK = 'report_id project_id time status cached charged found'
+_CHECK = 'report_id report_url project_id time status cached charged found'
 _CONNECTION = 'connected verified status repo platform project_id link marker'
 _FIELDS = {
     'account': 'plan scope rights checks_month unverified_checks_month apps '
@@ -29,7 +29,8 @@ _FIELDS = {
     'upload_id upload_url expected_findings info message',
     'projects': 'projects',
     'reports': 'project reports',
-    'report': 'report_id project time sha status found verdict counts sections rules',
+    'report': 'report_id project time sha status found verdict counts sections rules '
+    'report_url',
     'findings': 'report_id count findings',
     'fix_prompt': 'report_id findings',
     'compare_reports': 'status before after gaps counts categories',
@@ -43,7 +44,7 @@ _GUEST_FIELDS = {
     'declarations_enabled',
     'start_upload': 'upload_id upload_url method expires_in expires_at max_bytes '
     'project_id name declaration',
-    'upload_status': 'upload_id project_id status report_id error message declaration',
+    'upload_status': 'upload_id project_id status report_id report_url error message declaration',
     'report': _FIELDS['report'] + ' receipt manage_url',
 }
 _PROJECT = 'project_id repo name forge verified operator zip training web'

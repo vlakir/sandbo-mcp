@@ -2,6 +2,16 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.5.0 — 2026-12-21
+
+After a check the agent leads with the result in plain words: what was found
+and how many issues need attention, up to three concrete first steps, a link
+to the full report and a short scope note. It then offers two or three next
+actions and asks which one to take, unless fixes were already requested.
+`report`, `check_project`, `recheck` and a finished `upload_status` return
+`report_url`. For guests it opens the guest page in the approval browser:
+live progress and the full reports without signing in.
+
 ## 1.4.1 — 2026-12-20
 
 The bundled `docs/agent.md` no longer lists the withdrawn dependency study

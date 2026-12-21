@@ -41,7 +41,8 @@ ENGLISH = {
     'reports': 'List report IDs, dates, status and whether each check found anything.',
     'report': (
         'Read a report by report_id: verdict, coverage, counts by severity, date '
-        'and rule versions. No source code or secret values.'
+        'and rule versions. For guests, report_url opens the full browser report '
+        'in the browser used to approve access. No source code or secret values.'
     ),
     'findings': (
         'Read findings by report_id, optionally filtered by severity. Includes '

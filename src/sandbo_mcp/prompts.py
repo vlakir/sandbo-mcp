@@ -191,6 +191,37 @@ def renewal_offer(*, expired: bool) -> str:
     )
 
 
+def report_guidance() -> str:
+    return text(
+        'After a check, read report and findings. Lead with the result: what '
+        'Sandbo found, how many findings matter, or that no issues were found in '
+        'the parts checked. Distinguish skipped checks from clean results and '
+        'known vulnerable packages from all dependencies. Give up to three '
+        'specific first steps based on finding actions (file, package and fixed '
+        'version when available). If no fixed version is known, say so. Then '
+        'show a clickable link to the full report: use report_url, or manage_url '
+        'for a guest, in the browser used to approve access. Never give just '
+        'an ID. Add a short scope and limitations note. If the check failed, '
+        'say that no new report is available. Never stop at the report: unless '
+        'the owner already asked for fixes, end with two or three concrete next actions you can take now, such as '
+        'preparing fixes for the first findings in a copy, rechecking after '
+        'fixes or saving the reports, and ask which one to do.',
+        'После проверки прочитай report и findings. Начни с результата: что '
+        'нашёл Sandbo и сколько находок требует внимания, либо что в проверенных '
+        'разделах проблем не нашлось. Отличай пропуск проверки от чистого '
+        'результата, а уязвимые пакеты — от всех зависимостей. Дай до трёх '
+        'конкретных первых шагов из рекомендаций: файл, пакет и версия с '
+        'исправлением, если она указана. Если исправленная версия неизвестна, '
+        'скажи об этом. Затем дай кликабельную ссылку на полный отчёт: report_url, '
+        'для гостя при его отсутствии — manage_url в браузере подтверждения. '
+        'Не заменяй ссылку идентификатором. Коротко укажи охват и ограничения. '
+        'Если проверка не удалась, скажи, что нового отчёта нет. Не заканчивай '
+        'пересказом отчёта: если владелец ещё не поручил исправления, предложи два-три конкретных действия, которые '
+        'можешь сделать сейчас (подготовить исправления первых находок в копии, '
+        'перепроверить после исправлений, сохранить отчёты), и спроси, что делать.',
+    )
+
+
 def instructions() -> str:
     return (
         conversation()
@@ -227,6 +258,8 @@ def instructions() -> str:
         )
         + ' '
         + upload_guidance()
+        + ' '
+        + report_guidance()
         + text(
             ' Offer renewal only when account returns renewal_prompt. Follow its '
             'hint even with checks left, instead of any limit offer. Never poll '
@@ -326,7 +359,7 @@ def resources() -> list[dict[str, object]]:
 def prompt_text(name: str, arguments: dict[str, object]) -> str:
     parts = [conversation(), _template(name, arguments.get('name'))]
     if name != 'training':
-        parts.append(ownership_guidance())
+        parts.extend((ownership_guidance(), report_guidance()))
     return ' '.join([*parts, upload_guidance()])
 
 
@@ -367,13 +400,11 @@ def _template(name: str, archive: object) -> str:
         )
     if name == 'check_only':
         return text(
-            f'Check my project{what} with Sandbo over MCP. Show the verdict, '
-            'coverage, findings by severity and suggested fixes. Show the snapshot '
+            f'Check my project{what} with Sandbo over MCP. Show the snapshot '
             'contents and exclusions and wait for consent before sending. Use a ZIP '
             'for local changes or check_project for a connected commit. Do not edit '
             'files or connect a repository.',
-            f'Проверь мой проект{what} в Sandbo через MCP и покажи отчёт: '
-            'вердикт, охват, находки по серьёзности и что сделать. До передачи '
+            f'Проверь мой проект{what} в Sandbo через MCP. До передачи '
             'покажи состав снимка и исключения, дождись согласия. Для локальной '
             'версии используй ZIP, для подключённого коммита — check_project. '
             'Не меняй файлы и не подключай репозиторий.',
