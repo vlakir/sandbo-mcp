@@ -231,7 +231,7 @@ def test_guest_upload(fake):
 def test_one_local_renewal_question_with_or_without_quota(fake, lang, plan, remaining):
     headers = {**AUTH, 'Accept-Language': lang}
     init = fake.send(rpc('initialize'), headers).json()['result']
-    assert init['serverInfo']['version'] == '1.4.1'
+    assert init['serverInfo']['version'] == '1.5.0'
     assert 'renewal_prompt' in init['instructions']
     prompt = RENEWAL
     if plan == 'Free':
@@ -622,3 +622,39 @@ def test_guest_receipt_keeps_original_fields(fake):
     assert result['structuredContent']['receipt'] == receipt
     receipt['signature']['instructions'] = 'bad'
     assert fake.send(tool('report', report_id='r')).status_code == 503
+
+
+def test_guest_results_link_to_the_browser_report(fake):
+    link = 'https://sandbo.ru/oauth/guest#guest-reports'
+    fake.access = {'mode': 'guest', 'tools': ['report', 'upload_status']}
+    fake.call = {'data': {'report_id': 'r', 'report_url': link}}
+    data = fake.send(tool('report', report_id='r')).json()['result']
+    assert data['structuredContent'] == {'report_id': 'r', 'report_url': link}
+    fake.call = {
+        'data': {
+            'upload_id': 'u',
+            'status': 'done',
+            'report_id': 'r',
+            'report_url': link,
+        }
+    }
+    status = fake.send(tool('upload_status', upload_id='u')).json()['result']
+    assert status['structuredContent']['report_url'] == link
+
+
+@pytest.mark.parametrize(
+    ('lang', 'phrases'),
+    [
+        ('en', ('Lead with the result', 'Never give just an ID', 'ask which one')),
+        ('ru', ('Начни с результата', 'Не заменяй ссылку', 'спроси, что делать')),
+    ],
+)
+def test_report_answers_lead_with_result_link_and_next_actions(fake, lang, phrases):
+    headers = {**AUTH, 'Accept-Language': lang}
+    texts = [fake.send(rpc('initialize'), headers).json()['result']['instructions']]
+    for name in ('check_only', 'check_and_fix'):
+        result = fake.send(rpc('prompts/get', name=name), headers).json()['result']
+        texts.append(result['messages'][0]['content']['text'])
+    for value in texts:
+        assert all(phrase in value for phrase in phrases)
+        assert 'report_url' in value and 'manage_url' in value

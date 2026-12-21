@@ -31,7 +31,7 @@ FIXED = {
     'register': ORIGIN + '/oauth/register',
     'device': ORIGIN + '/oauth/device',
     'upload_prefix': ORIGIN + '/mcp/upload/',
-    'version': '1.4.1',
+    'version': '1.5.0',
 }
 GUIDES = {'en': '/docs/agent.en.md', 'ru': '/docs/agent.md'}
 METHODS = ('initialize', 'tools/list', 'resources/list', 'prompts/list')
