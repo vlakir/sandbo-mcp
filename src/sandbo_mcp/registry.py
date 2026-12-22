@@ -76,6 +76,8 @@ ENGLISH = {
         'the report. On refusal never retry without a declaration.'
     ),
     'connect_project': (
+        'When connecting a new project, call account with {} first to check '
+        'the current plan and available project slots (apps). '
         'Get a link and instructions to connect a GitHub or GitFlic project. '
         'This does not contact the host or require a GitHub or GitFlic token.'
     ),
@@ -356,7 +358,9 @@ TOOLS: list[dict[str, object]] = [
     },
     {
         'name': 'connect_project',
-        'description': 'Ссылка на подключение проекта в кабинете и короткая инструкция '
+        'description': 'При подключении нового проекта сначала вызови account с {} '
+        'и проверь активный тариф и доступные места (apps). '
+        'Ссылка на подключение проекта в кабинете и короткая инструкция '
         '(.sandbo-verify или поддержка). Только GitHub/GitFlic; без исходящих '
         'запросов и без токенов площадок.',
         'arguments': ['url'],
