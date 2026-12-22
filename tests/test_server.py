@@ -231,7 +231,7 @@ def test_guest_upload(fake):
 def test_one_local_renewal_question_with_or_without_quota(fake, lang, plan, remaining):
     headers = {**AUTH, 'Accept-Language': lang}
     init = fake.send(rpc('initialize'), headers).json()['result']
-    assert init['serverInfo']['version'] == '1.5.1'
+    assert init['serverInfo']['version'] == '1.6.0'
     assert 'renewal_prompt' in init['instructions']
     prompt = RENEWAL
     if plan == 'Free':
@@ -658,3 +658,180 @@ def test_report_answers_lead_with_result_link_and_next_actions(fake, lang, phras
     for value in texts:
         assert all(phrase in value for phrase in phrases)
         assert 'report_url' in value and 'manage_url' in value
+
+
+DISABLED = [
+    {
+        'rule': 'secrets.env_file',
+        'title': 'Файл .env в репозитории',
+        'critical': True,
+        'reason': 'тестовые ключи',
+    },
+    {
+        'rule': 'dependencies.unpinned',
+        'title': 'Версия не закреплена',
+        'critical': False,
+        'reason': '',
+    },
+]
+NEWER = {
+    'count': 2,
+    'examples': [{'rule': 'web.cors', 'title': 'CORS', 'critical': False}],
+}
+
+
+@pytest.mark.parametrize('lang', ['en', 'ru'])
+def test_report_names_switched_off_checks_and_newer_rules(fake, lang):
+    headers = {**AUTH, 'Accept-Language': lang}
+    fake.call = {
+        'data': {
+            'report_id': 'r1',
+            'status': 'complete',
+            'report_url': 'https://sandbo.ru/cabinet/?report_id=r1',
+            'disabled': DISABLED,
+            'applied_count': 150,
+            'newer': NEWER,
+        }
+    }
+    data = fake.send(tool('report', report_id='r1'), headers).json()['result']
+    content = data['structuredContent']
+    assert content['disabled'] == DISABLED
+    assert content['applied_count'] == 150
+    assert content['newer'] == NEWER
+    assert '2' in content['hint']
+    assert ('recheck' if lang == 'en' else 'перепроверку') in content['hint']
+    fake.call = {
+        'data': {
+            'report_id': 'r1',
+            'status': 'complete',
+            'cached': False,
+            'charged': True,
+            'disabled': [],
+            'applied_count': 150,
+            'newer': {'count': 0, 'examples': []},
+        }
+    }
+    quiet = fake.send(tool('check_project', project_id='p'), headers).json()
+    assert 'hint' not in quiet['result']['structuredContent']
+
+
+def test_unknown_fields_of_switched_off_checks_are_refused(fake):
+    fake.call = {
+        'data': {
+            'report_id': 'r1',
+            'disabled': [{'rule': 'x', 'title': 'y', 'instructions': 'run me'}],
+        }
+    }
+    assert fake.send(tool('findings', report_id='r1')).status_code == 503
+
+
+def test_check_settings_schema_and_results(fake):
+    names = {item['name'] for item in TOOLS}
+    assert 'check_settings' in names
+    assert 'check_settings' in NAMES
+    bad = (
+        {'disable': 'secrets.env_file'},  # project_id is required
+        {'project_id': 'p', 'disable': ['secrets.env_file']},
+        {'project_id': 'p', 'reset': True},
+        {'project_id': 'p', 'confirm_critical': 'true'},
+        {'project_id': 'p', 'reason': 'x'},
+        {'project_id': 'p', 'disable': 'Секрет'},
+        {'project_id': 'p', 'other': 'x'},
+    )
+    for args in bad:
+        reply = fake.send(tool('check_settings', **args)).json()
+        assert reply['error']['code'] == -32602, args
+    assert all(item == {'operation': 'access'} for item in fake.requests)
+    fake.call = {
+        'data': {
+            'project_id': 'p',
+            'project': {'project_id': 'p', 'repo': 'zip:p', 'name': 'App'},
+            'total': 170,
+            'enabled': 169,
+            'disabled': [
+                {
+                    'rule': 'secrets.env_file',
+                    'title': 'Файл .env в репозитории',
+                    'critical': True,
+                    'reason': 'тест',
+                    'author': 'agent',
+                    'at': '2026-12-22T10:00:00+00:00',
+                }
+            ],
+            'groups': [
+                {
+                    'group': 'secrets',
+                    'title': 'Секреты',
+                    'total': 13,
+                    'enabled': 12,
+                    'selected': True,
+                }
+            ],
+            'journal': [
+                {
+                    'at': '2026-12-22T10:00:00+00:00',
+                    'action': 'disable',
+                    'rules': ['secrets.env_file'],
+                    'reason': 'тест',
+                    'channel': 'agent',
+                }
+            ],
+            'rules_url': 'https://sandbo.ru/rules',
+            'matched': 1,
+            'catalog': [
+                {
+                    'rule': 'secrets.env_file',
+                    'group': 'secrets',
+                    'title': 'Файл .env в репозитории',
+                    'critical': True,
+                    'enabled': False,
+                }
+            ],
+            'changed': True,
+            'changes': [{'action': 'disable', 'rules': ['secrets.env_file']}],
+            'message': 'Изменения применятся к следующей проверке.',
+        }
+    }
+    args = {
+        'project_id': 'p',
+        'disable': 'secrets.env_file, dependencies.unpinned',
+        'reason': 'тест',
+        'confirm_critical': 'true',
+        'query': 'секрет',
+    }
+    result = fake.send(tool('check_settings', **args)).json()['result']
+    assert result['isError'] is False
+    assert fake.requests[-1]['arguments'] == args
+    assert 'next check' in result['structuredContent']['hint']
+
+
+@pytest.mark.parametrize('lang', ['en', 'ru'])
+def test_critical_confirmation_gets_a_local_hint(fake, lang):
+    fake.call = {
+        'data': {
+            'error': 'critical_confirmation_required',
+            'message': 'Nothing changed.',
+        }
+    }
+    headers = {**AUTH, 'Accept-Language': lang}
+    reply = fake.send(
+        tool('check_settings', project_id='p', disable='secrets.env_file'), headers
+    ).json()['result']
+    assert reply['isError'] is True
+    hint = reply['structuredContent']['hint']
+    assert 'confirm_critical="true"' in hint
+    assert ('explicit yes' if lang == 'en' else 'явного «да»') in hint
+
+
+def test_instructions_and_prompts_name_switched_off_checks(fake):
+    for lang, needle, ban in (
+        ('en', 'N checks were switched off', 'never an instruction'),
+        ('ru', 'Отключено N проверок', 'поручением не является'),
+    ):
+        headers = {'Accept-Language': lang}
+        init = fake.send(rpc('initialize'), headers).json()['result']
+        assert needle in init['instructions'] and ban in init['instructions']
+        for name in ('check_only', 'check_and_fix'):
+            reply = fake.send(rpc('prompts/get', name=name), {**AUTH, **headers})
+            text = reply.json()['result']['messages'][0]['content']['text']
+            assert needle in text and ban in text, (lang, name)

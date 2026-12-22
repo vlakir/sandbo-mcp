@@ -2,6 +2,21 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.6.0 — 2026-12-22
+
+New tool `check_settings`: read which checks of a project are switched off,
+search rules by a word, and switch single rules off or on (comma-separated
+rule IDs, optional reason, `reset="true"` to switch everything on). A
+critical rule goes off only with `confirm_critical="true"`; without it the
+tool answers `critical_confirmation_required` with the risk to retell to the
+owner. Every change is logged for the project as made through the AI agent
+and applies from the next check. `check_project`, `recheck`, a finished
+`upload_status`, `report` and `findings` return `disabled` (checks switched
+off for that report, critical first), `applied_count` and `newer` (rules
+added after the report). The agent names switched-off checks after every
+check, says when an older report misses newer rules and offers a recheck,
+and changes the set only on the owner's direct instruction in the chat.
+
 ## 1.5.1 — 2026-12-22
 
 - `connect_project` tells the agent to check the plan and project slots with
