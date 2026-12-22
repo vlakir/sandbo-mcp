@@ -16,7 +16,8 @@ from sandbo_mcp.prompts import (
 if TYPE_CHECKING:
     from sandbo_mcp.core import Access
 
-_CHECK = 'report_id report_url project_id time status cached charged found'
+_RULES = ' disabled applied_count newer'
+_CHECK = 'report_id report_url project_id time status cached charged found' + _RULES
 _CONNECTION = 'connected verified status repo platform project_id link marker'
 _FIELDS = {
     'account': 'plan scope rights checks_month unverified_checks_month apps '
@@ -24,20 +25,22 @@ _FIELDS = {
     'start_upload': 'upload_id upload_url method expires_in expires_at max_bytes '
     'project_id name human_alternative declaration',
     'upload_status': 'upload_id project_id status human_alternative report_id declaration '
-    'report_url error message hint',
+    'report_url error message hint' + _RULES,
     'training_project': 'project project_id archive_url fixed_archive_url sha256 '
     'upload_id upload_url expected_findings info message',
     'projects': 'projects',
     'reports': 'project reports',
     'report': 'report_id project time sha status found verdict counts sections rules '
-    'report_url',
-    'findings': 'report_id count findings',
+    'report_url' + _RULES,
+    'findings': 'report_id count findings' + _RULES,
     'fix_prompt': 'report_id findings',
     'compare_reports': 'status before after gaps counts categories',
     'check_project': _CHECK + ' declaration',
     'recheck': _CHECK,
     'connect_project': _CONNECTION,
     'connection_status': _CONNECTION,
+    'check_settings': 'project_id project total enabled disabled groups journal '
+    'rules_url matched catalog changed changes message',
 }
 _GUEST_FIELDS = {
     'account': 'mode project_id expires_at checks max_bytes manage_url tools '
@@ -87,6 +90,13 @@ _NESTED = {
     'snapshot report_id checked_at status rules sections verdict findings signature declaration',
     'declaration': 'operation ownership received_at snapshot repo_name',
     'signature': 'version algorithm kid value',
+    'disabled': 'rule title critical reason author at',
+    'newer': 'count examples',
+    'examples': 'rule title critical',
+    'groups': 'group title total enabled selected',
+    'catalog': 'rule group title critical enabled',
+    'journal': 'at action rules reason channel',
+    'changes': 'action rules',
     'before': _COMPARISON,
     'after': _COMPARISON,
     'coverage': _SECTIONS,
@@ -193,6 +203,43 @@ def _budget_hint(data: dict[str, object], mode: str) -> None:
         data['hint'] = ', '.join(limits) + ': ' + limit_offer(guest=False)
 
 
+def _rules_hint(name: str, data: dict[str, object]) -> None:
+    """A local reminder to name switched-off checks and newer rules."""
+    if name == 'check_settings':
+        if data.get('changes'):
+            data['hint'] = text(
+                'Tell the owner exactly which checks were switched off or on; '
+                'they apply from the next check.',
+                'Сообщи владельцу, какие проверки отключены или включены; это '
+                'действует со следующей проверки.',
+            )
+        return
+    disabled = data.get('disabled')
+    newer = data.get('newer')
+    count = newer.get('count') if isinstance(newer, dict) else 0
+    parts = []
+    if isinstance(disabled, list) and disabled:
+        parts.append(
+            text(
+                f'Tell the owner: {len(disabled)} checks were switched off for '
+                'this report (listed in disabled, critical first).',
+                f'Скажи владельцу: для этого отчёта отключено проверок: '
+                f'{len(disabled)} (список в disabled, критичные первыми).',
+            )
+        )
+    if type(count) is int and count > 0:
+        parts.append(
+            text(
+                f'{count} rules appeared after this report and did not check it: '
+                'say so and offer a recheck.',
+                f'После этого отчёта появилось правил: {count}, они его не '
+                'проверяли — скажи об этом и предложи перепроверку.',
+            )
+        )
+    if parts:
+        data['hint'] = ' '.join(parts)
+
+
 def render(
     access: Access,
     name: str,
@@ -233,6 +280,15 @@ def render(
                 'Сейчас проверь account. Приоритет у renewal_prompt, иначе '
                 'предлагай только решение для мешающего лимита.',
             )
+        elif data['error'] == 'critical_confirmation_required':
+            data['hint'] = text(
+                'Nothing changed. Retell this risk to the owner in plain words and '
+                'ask. Call again with confirm_critical="true" only after an explicit '
+                'yes from the owner in this chat.',
+                'Ничего не изменено. Перескажи владельцу этот риск простыми словами '
+                'и спроси. Повтори вызов с confirm_critical="true" только после его '
+                'явного «да» в этом чате.',
+            )
         elif 'training_project' in access.tools and data['error'] in (
             'check_failed',
             'upload_invalid',
@@ -271,6 +327,7 @@ def render(
                 'Не передавай агенту токены GitHub или GitFlic.',
             )
         )
+    _rules_hint(name, data)
     if name == 'account' and access.mode == 'guest':
         tools = data.get('tools')
         if (
