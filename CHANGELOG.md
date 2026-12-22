@@ -2,6 +2,11 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.5.1 — 2026-12-22
+
+- `connect_project` tells the agent to check the plan and project slots with
+  `account` before connecting a new repository.
+
 ## 1.5.0 — 2026-12-21
 
 After a check the agent leads with the result in plain words: what was found
