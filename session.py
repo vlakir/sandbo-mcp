@@ -1,24 +1,29 @@
 """One chat, one private release directory. Run with python3 -I session.py."""
 
-import fcntl
 import hashlib
 import http.client
 import importlib.util
 import json
 import os
 import re
+import sqlite3
 import stat
-import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import urlencode
 
+WINDOWS = os.name == 'nt'
 ROOT = Path(__file__).absolute().parent
+if WINDOWS:
+    # The same folder may have a short 8.3 name.
+    ROOT = ROOT.resolve()
 STATE = '.session.json'
+LOCK = '.lock'
 DEVICE = 'https://sandbo.ru/device'
 RESOURCE = 'https://sandbo.ru/mcp'
 GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
@@ -104,7 +109,7 @@ def request(
     method: str, path: str, headers: dict[str, str], body: bytes
 ) -> tuple[int, bytes]:
     """One direct TLS request. No environment proxy, redirect or retry."""
-    conn = http.client.HTTPSConnection('sandbo.ru', timeout=120)
+    conn = verify.connect(120)
     try:
         conn.request(method, path, body=body, headers=headers)
         with conn.getresponse() as response:
@@ -122,18 +127,33 @@ def parse(raw: bytes | str) -> Object:
     return data
 
 
+def private(info: os.stat_result, mode: int) -> bool:
+    """POSIX owner and mode. Windows has neither: main() checks the location."""
+    return WINDOWS or (
+        info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == mode
+    )
+
+
+def open_file(path: Path) -> BinaryIO:
+    require(not path.is_symlink())
+    flags = os.O_RDONLY
+    # Windows lacks the last two and corrupts bytes without the first.
+    for name in ('O_BINARY', 'O_NOFOLLOW', 'O_NONBLOCK'):
+        flags |= getattr(os, name, 0)
+    return os.fdopen(os.open(path, flags), 'rb')
+
+
 def load() -> Object:
     try:
-        fd = os.open(ROOT / STATE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        stream = open_file(ROOT / STATE)
     except FileNotFoundError:
         return {}
-    with os.fdopen(fd, 'rb') as stream:
-        info = os.fstat(fd)
+    with stream:
+        info = os.fstat(stream.fileno())
         require(
             stat.S_ISREG(info.st_mode)
-            and info.st_uid == os.getuid()
+            and private(info, 0o600)
             and info.st_nlink == 1
-            and stat.S_IMODE(info.st_mode) == 0o600
             and info.st_size <= 65536
         )
         state = parse(stream.read())
@@ -141,15 +161,29 @@ def load() -> Object:
         return state
 
 
-def save(state: Object) -> None:
-    with tempfile.NamedTemporaryFile(dir=ROOT, delete=False) as stream:
+def replace(source: Path, target: Path) -> None:
+    """An antivirus may hold a new file for a moment on Windows."""
+    for _ in range(20 if WINDOWS else 0):
         try:
-            os.fchmod(stream.fileno(), 0o600)
+            source.replace(target)
+        except PermissionError:
+            time.sleep(0.1)
+        else:
+            return
+    source.replace(target)
+
+
+def save(state: Object) -> None:
+    # Created with mode 0600. Windows can't replace a file that is still open.
+    with tempfile.NamedTemporaryFile(dir=ROOT, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
             stream.write(verify.canonical(state))
-            stream.flush()
-            os.replace(stream.name, ROOT / STATE)
+            stream.close()
+            replace(temporary, ROOT / STATE)
         finally:
-            Path(stream.name).unlink(missing_ok=True)
+            stream.close()
+            temporary.unlink(missing_ok=True)
 
 
 def form(path: str, **fields: str) -> tuple[int, Object]:
@@ -380,9 +414,8 @@ def upload(state: Object, path: str) -> Object:
     require(re.fullmatch('[a-zA-Z0-9_-]{43}', secret) is not None)
     if time.time() >= pending['expires']:
         raise ServiceError(410, {'error': 'upload_expired'})
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, 'rb') as stream:
-        info = os.fstat(fd)
+    with open_file(Path(path)) as stream:
+        info = os.fstat(stream.fileno())
         require(stat.S_ISREG(info.st_mode))
         require(0 < info.st_size <= pending['limit'] <= MAX_ZIP)
         body = stream.read(info.st_size + 1)
@@ -414,9 +447,10 @@ def run(argv: list[str], state: Object) -> Object:
                 return exchange(state)
             return call(state, 'account', {})
         case ['call', name]:
-            text = sys.stdin.read(65537)
-            require(len(text) <= 65536)
-            return call(state, name, parse(text))
+            # Bytes: the console encoding differs, PowerShell may add a BOM.
+            raw = sys.stdin.buffer.read(65537)
+            require(len(raw) <= 65536)
+            return call(state, name, parse(raw.decode('utf-8-sig')))
         case ['upload', path]:
             return upload(state, path)
         case ['close']:
@@ -429,15 +463,16 @@ def run(argv: list[str], state: Object) -> Object:
 def main(argv: list[str] | None = None) -> int:
     try:
         require(ROOT.resolve() == ROOT)
-        fd = os.open(ROOT, os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            info = os.fstat(fd)
-            require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700)
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        require(private(ROOT.stat(), 0o700))
+        # Other users can't read a profile, unlike a folder in the disk root.
+        if WINDOWS and not ROOT.is_relative_to(Path.home().resolve()):
+            print('Move the client into your user profile.', file=sys.stderr)
+            return 1
+        # One command at a time. The system drops this lock even after a crash.
+        with closing(sqlite3.connect(ROOT / LOCK, timeout=0)) as lock:
+            lock.execute('BEGIN EXCLUSIVE')
             state = load()
             print(safe(run(sys.argv[1:] if argv is None else argv, state), state))
-        finally:
-            os.close(fd)
     except ServiceError as exc:
         print(json.dumps(exc.details), file=sys.stderr)
         return 1
@@ -450,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
         TypeError,
         ValueError,
         http.client.HTTPException,
-        subprocess.SubprocessError,
+        sqlite3.Error,
     ):
         # Never interpolate HTTP errors, local paths, argv or server text.
         print('Sandbo session failed.', file=sys.stderr)

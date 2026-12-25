@@ -6,11 +6,13 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
-from unittest.mock import MagicMock, Mock
+from unittest.mock import ANY, MagicMock, Mock
 from urllib.parse import parse_qs
 
 import pytest
@@ -28,7 +30,7 @@ REFRESH = 'sbmr_' + 'z' * 43
 SECRET = 'A' * 43
 URL = 'https://sandbo.ru/mcp/upload/' + SECRET
 UPLOAD_ID = 'f' * 32
-ZIP = b'PK\x03\x04snapshot'
+ZIP = b'PK\x03\x04snap\r\nshot\n\x1a\x00end'
 DIGEST = hashlib.sha256(ZIP).hexdigest()
 DEVICE_REPLY = {
     'device_code': DEVICE,
@@ -66,7 +68,7 @@ def rpc(**data: object) -> tuple[int, bytes]:
 @pytest.fixture
 def wire(tmp_path, monkeypatch):
     tmp_path.chmod(0o700)
-    monkeypatch.setattr(session, 'ROOT', tmp_path)
+    monkeypatch.setattr(session, 'ROOT', tmp_path.resolve())
     monkeypatch.setattr(session.verify, 'verify', Mock())
     transport = Mock(side_effect=AssertionError('unexpected request'))
     monkeypatch.setattr(session, 'request', transport)
@@ -75,8 +77,9 @@ def wire(tmp_path, monkeypatch):
 
 @pytest.fixture
 def cli(wire, monkeypatch, capsys):
-    def invoke(*args, stdin=None, failed=False):
-        monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps(stdin)))
+    def invoke(*args, stdin=None, failed=False, encoding='utf-8'):
+        raw = json.dumps(stdin, ensure_ascii=False).encode(encoding)
+        monkeypatch.setattr(sys, 'stdin', io.TextIOWrapper(io.BytesIO(raw), 'ascii'))
         code = session.main(list(args))
         out, err = capsys.readouterr()
         for secret in (CLIENT, DEVICE, TOKEN, REFRESH, SECRET):
@@ -107,7 +110,7 @@ def test_device_flow_and_local_close(tmp_path, cli, wire):
     }
     session.verify.verify.assert_called_once_with('https://sandbo.ru/mcp', 'ru')
     path = tmp_path / '.session.json'
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert session.WINDOWS or stat.S_IMODE(path.stat().st_mode) == 0o600
     assert DEVICE in path.read_text()
     cli('login', failed=True)
     assert wire.call_count == 2
@@ -357,7 +360,7 @@ def test_direct_transport_never_follows_redirect(monkeypatch):
     response.length = 0
     response.read.return_value = b''
     assert session.request('POST', '/mcp', {}, b'{}') == (307, b'')
-    connect.assert_called_once_with('sandbo.ru', timeout=120)
+    connect.assert_called_once_with('sandbo.ru', timeout=120, context=ANY)
     connection.request.assert_called_once_with('POST', '/mcp', body=b'{}', headers={})
     connection.close.assert_called_once()
 
@@ -385,6 +388,7 @@ def test_no_declaration_fallback(cli, wire):
         assert 'ticket' not in session.load()
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX owner and mode')
 def test_private_files_only(tmp_path, cli, wire):
     state = tmp_path / session.STATE
     target = tmp_path / 'other'
@@ -403,6 +407,58 @@ def test_private_files_only(tmp_path, cli, wire):
     tmp_path.chmod(0o755)
     cli('account', failed=True)
     wire.assert_not_called()
+
+
+@pytest.mark.parametrize('encoding', ['utf-8', 'utf-8-sig'])
+def test_arguments_do_not_depend_on_console_encoding(cli, wire, encoding):
+    session.save({'access_token': TOKEN})
+    wire.side_effect = [rpc(name='Салон')]
+    args = {'name': 'Салон'}
+    assert cli('call', 'report', stdin=args, encoding=encoding) == args
+    assert json.loads(wire.call_args.args[3])['params']['arguments'] == args
+
+
+def test_one_command_at_a_time(tmp_path, cli, wire):
+    session.save({'access_token': TOKEN})
+    with closing(sqlite3.connect(tmp_path / session.LOCK)) as other:
+        other.execute('BEGIN EXCLUSIVE')
+        cli('account', failed=True)
+        cli('close', failed=True)
+        wire.assert_not_called()
+    assert cli('close') == {'status': 'closed'}
+
+
+def test_windows_needs_a_folder_inside_the_profile(
+    tmp_path, cli, wire, monkeypatch, capsys
+):
+    # Windows has no owner or mode; the location stands in for them.
+    monkeypatch.setattr(session, 'WINDOWS', True)
+    for name in ('getuid', 'O_NOFOLLOW', 'O_NONBLOCK'):
+        monkeypatch.delattr(os, name, raising=False)
+    tmp_path.chmod(0o755)
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path / 'other')
+    assert session.main(['close']) == 1
+    assert capsys.readouterr() == ('', 'Move the client into your user profile.\n')
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path.parent)
+    session.save({'access_token': TOKEN})
+    wire.side_effect = [rpc(report_id='ok')]
+    assert cli('call', 'report', stdin={}) == {'report_id': 'ok'}
+    assert cli('close') == {'status': 'closed'}
+
+
+@pytest.mark.parametrize(('windows', 'busy', 'ok'), [(1, 3, 1), (1, 99, 0), (0, 1, 0)])
+def test_busy_state_file_is_retried_only_on_windows(monkeypatch, windows, busy, ok):
+    monkeypatch.setattr(session, 'WINDOWS', bool(windows))
+    monkeypatch.setattr(session.time, 'sleep', Mock())
+    source = Mock()
+    source.replace.side_effect = [PermissionError()] * busy + [None]
+    if ok:
+        session.replace(source, Mock())
+        assert source.replace.call_count == busy + 1
+    else:
+        with pytest.raises(PermissionError):
+            session.replace(source, Mock())
+        assert source.replace.call_count == (21 if windows else 1)
 
 
 def test_isolated_entry_point(tmp_path):
