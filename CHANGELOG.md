@@ -2,6 +2,11 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.7.1 — 2026-12-25
+
+When many agents call at the same moment, a request waits up to 5 seconds
+for its turn. Before, the ninth one got 503 at once.
+
 ## 1.7.0 — 2026-12-25
 
 - The standalone client and the verifier run on Linux, macOS and Windows with

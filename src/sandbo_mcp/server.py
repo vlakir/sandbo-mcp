@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 import httpx
 from jsonschema import Draft202012Validator
 from starlette.applications import Starlette
+from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 
 MAX_BODY = 64 * 1024
 MAX_ACTIVE = 8
+MAX_WAIT = 5  # seconds for a slot; a call usually takes less than one
 MAX_SECONDS = 65
 MAX_ARGUMENT = 2048
 HEADERS = {
@@ -71,7 +73,7 @@ def _public() -> dict[str, dict[str, object]]:
                 'prompts': {'listChanged': False},
                 'resources': {'subscribe': False, 'listChanged': False},
             },
-            'serverInfo': {'name': 'sandbo', 'version': '1.7.0'},
+            'serverInfo': {'name': 'sandbo', 'version': '1.7.1'},
             'instructions': prompts.instructions(),
         },
         'ping': {},
@@ -337,16 +339,23 @@ def create_app(*, transport: httpx.AsyncBaseTransport | None = None) -> Starlett
         )
 
     async def handle(request: Request) -> Response:
-        if slots.locked():
-            return _refusal(HTTPStatus.SERVICE_UNAVAILABLE)
+        # A burst waits its turn before the body is read. The server bounds
+        # the number of connections, so the queue can't grow.
         try:
-            async with slots, asyncio.timeout(MAX_SECONDS):
-                return await dispatch(request)
+            async with asyncio.timeout(MAX_SECONDS):
+                async with asyncio.timeout(MAX_WAIT):
+                    await slots.acquire()
+                try:
+                    return await dispatch(request)
+                finally:
+                    slots.release()
         except _StopError as error:
             return error.response
         except RefusalError as error:
             return _refusal(error.status)
         except httpx.HTTPError, TimeoutError, ValueError, TypeError, RecursionError:
+            return _refusal(HTTPStatus.SERVICE_UNAVAILABLE)
+        except ClientDisconnect:  # left the queue; nobody reads this answer
             return _refusal(HTTPStatus.SERVICE_UNAVAILABLE)
 
     async def mcp(request: Request) -> Response:

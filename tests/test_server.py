@@ -231,7 +231,7 @@ def test_guest_upload(fake):
 def test_one_local_renewal_question_with_or_without_quota(fake, lang, plan, remaining):
     headers = {**AUTH, 'Accept-Language': lang}
     init = fake.send(rpc('initialize'), headers).json()['result']
-    assert init['serverInfo']['version'] == '1.7.0'
+    assert init['serverInfo']['version'] == '1.7.1'
     assert 'renewal_prompt' in init['instructions']
     prompt = RENEWAL
     if plan == 'Free':
@@ -474,6 +474,7 @@ def test_limits_and_duplicate_fields(fake):
 
 def test_busy_refuses_before_core(monkeypatch, fake):
     monkeypatch.setattr(server, 'MAX_ACTIVE', 1)
+    monkeypatch.setattr(server, 'MAX_WAIT', 0.05)
 
     async def run():
         entered, release = asyncio.Event(), asyncio.Event()
@@ -497,6 +498,85 @@ def test_busy_refuses_before_core(monkeypatch, fake):
 
     asyncio.run(run())
     assert fake.requests == [{'operation': 'access'}]
+
+
+def test_a_burst_waits_for_its_turn(monkeypatch, fake):
+    monkeypatch.setattr(server, 'MAX_ACTIVE', 2)
+    active = peak = 0
+
+    async def slow(request):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+        return fake(request)
+
+    async def run():
+        app = server.create_app(transport=httpx.MockTransport(slow))
+        async with client(app) as http, asyncio.timeout(5):
+            calls = [
+                http.post('/mcp', json=rpc('ping'), headers=AUTH) for _ in range(16)
+            ]
+            assert [r.status_code for r in await asyncio.gather(*calls)] == [200] * 16
+
+    asyncio.run(run())
+    assert peak == 2
+
+
+@pytest.mark.parametrize('gave_up', ['cancelled', 'timed out'])
+def test_leaving_the_queue_changes_no_slots(monkeypatch, fake, gave_up):
+    monkeypatch.setattr(server, 'MAX_ACTIVE', 1)
+    monkeypatch.setattr(server, 'MAX_WAIT', 5 if gave_up == 'cancelled' else 0.05)
+    slots = asyncio.Semaphore(1)
+    monkeypatch.setattr(server.asyncio, 'Semaphore', lambda _: slots)
+
+    async def run():
+        app = server.create_app(transport=httpx.MockTransport(fake))
+        async with client(app) as http, asyncio.timeout(5):
+            await slots.acquire()
+            lost = asyncio.create_task(
+                http.post('/mcp', json=rpc('ping'), headers=AUTH)
+            )
+            while not slots._waiters:
+                await asyncio.sleep(0)
+            if gave_up == 'cancelled':
+                lost.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await lost
+            else:
+                assert (await lost).status_code == 503
+            assert slots._value == 0
+            slots.release()
+            reply = await http.post('/mcp', json=rpc('ping'), headers=AUTH)
+            assert reply.status_code == 200
+            assert slots._value == 1
+
+    asyncio.run(run())
+
+
+def test_a_client_gone_before_its_turn_is_not_an_error():
+    async def run():
+        sent = []
+
+        async def receive():
+            return {'type': 'http.disconnect'}
+
+        async def send(message):
+            sent.append(message)
+
+        scope = {
+            'type': 'http',
+            'method': 'POST',
+            'path': '/mcp',
+            'raw_path': b'/mcp',
+            'query_string': b'',
+            'headers': [(b'content-type', b'application/json')],
+        }
+        await server.create_app()(scope, receive, send)
+        assert sent[0]['status'] == 503
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize(
