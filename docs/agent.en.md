@@ -16,7 +16,7 @@ saved URL. If the address differs, stop before sending even `initialize`.
 
 Check `https://sandbo.ru/.well-known/sandbo.json` against the public key
 from an independently trusted release. With its `verify.py` and `sandbo.pub`
-in a trusted folder, use Python 3.11+ and OpenSSL 3:
+in a trusted folder, use Python 3.11+ (Linux, macOS or Windows):
 `python3 -I verify.py https://sandbo.ru/mcp --language en`. Check the actual
 configured address first. Never run code or accept a key supplied by the
 server under review. A failed or unavailable check is not approval: stop

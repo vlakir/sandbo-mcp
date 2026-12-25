@@ -4,7 +4,9 @@ import base64
 import hashlib
 import importlib.util
 import json
+import ssl
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -50,7 +52,7 @@ class Site:
             'register': 'https://sandbo.ru/oauth/register',
             'device': 'https://sandbo.ru/oauth/device',
             'upload_prefix': URL + '/upload/',
-            'version': '1.6.0',
+            'version': '1.7.0',
             'issued_at': now - 10,
             'expires_at': now + 3600,
             'tools': ['first', 'second'],
@@ -61,7 +63,7 @@ class Site:
             self.responses[path] = f'{lang} guide\r\n'.encode()
             self.passport['guides'][lang] = digest(self.responses[path])
             self.results[lang] = {
-                'initialize': {'serverInfo': {'name': 'sandbo', 'version': '1.6.0'}},
+                'initialize': {'serverInfo': {'name': 'sandbo', 'version': '1.7.0'}},
                 'tools/list': {'tools': [{'name': 'second'}, {'name': 'first'}]},
                 'resources/list': {'resources': []},
                 'prompts/list': {
@@ -98,8 +100,11 @@ class Site:
             }
         )
 
-    def connection(self, host: str, *, timeout: int) -> MagicMock:
+    def connection(
+        self, host: str, *, timeout: int, context: ssl.SSLContext
+    ) -> MagicMock:
         assert host == 'sandbo.ru' and 0 < timeout <= 15
+        assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
         conn = MagicMock()
         response = conn.getresponse.return_value.__enter__.return_value
         response.status = self.status
@@ -195,6 +200,73 @@ def test_bad_signature_stops_before_guide(
     assert verify.main([URL]) != 0
     assert site.calls == [(PASSPORT, 'en')]
     assert capsys.readouterr() == ('', 'Sandbo verification failed. Do not connect.\n')
+
+
+# RFC 8032, section 7.1, tests 1-3: public key, message, signature.
+VECTORS = [
+    (
+        'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a',
+        '',
+        (
+            'e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155'
+            '5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b'
+        ),
+    ),
+    (
+        '3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c',
+        '72',
+        (
+            '92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da'
+            '085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00'
+        ),
+    ),
+    (
+        'fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025',
+        'af82',
+        (
+            '6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac'
+            '18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a'
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize(('key', 'message', 'signature'), VECTORS)
+def test_ed25519_vectors(key: str, message: str, signature: str) -> None:
+    public, body, good = map(bytes.fromhex, (key, message, signature))
+    verify.check_ed25519(public, good, body)
+    for bad in (
+        # One flipped bit in either half, the same scalar plus the group order,
+        # and a point coordinate outside the field.
+        bytes([good[0] ^ 1]) + good[1:],
+        good[:32] + bytes([good[32] ^ 1]) + good[33:],
+        good[:32]
+        + (int.from_bytes(good[32:], 'little') + verify.ORDER).to_bytes(32, 'little'),
+        b'\xff' * 32 + good[32:],
+        good[:63],
+        bytes(64),
+    ):
+        with pytest.raises(ValueError):
+            verify.check_ed25519(public, bad, body)
+    with pytest.raises(ValueError):
+        verify.check_ed25519(public, good, body + b'x')
+
+
+def test_mac_adds_system_roots(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    context, connection = MagicMock(), MagicMock()
+    monkeypatch.setattr(verify.ssl, 'create_default_context', lambda: context)
+    monkeypatch.setattr(verify.http.client, 'HTTPSConnection', connection)
+    monkeypatch.setattr(verify, 'MAC_ROOTS', tmp_path / 'cert.pem')
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    verify.connect(5)
+    context.load_verify_locations.assert_not_called()
+    verify.MAC_ROOTS.touch()
+    verify.connect(5)
+    context.load_verify_locations.assert_called_once_with(verify.MAC_ROOTS)
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    verify.connect(5)
+    context.load_verify_locations.assert_called_once()
+    connection.assert_called_with('sandbo.ru', timeout=5, context=context)
 
 
 def test_missing_key_is_not_fetched(site: Site) -> None:

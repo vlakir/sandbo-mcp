@@ -28,6 +28,12 @@ upload service. Ask to see the file list first. Leave out keys, `.env`, Git
 history, dumps and real user data. Checking a project doesn't grant permission
 to edit it.
 
+Sandbo doesn't keep the code. It reads the archive in memory and erases it
+right after the check, or when the service restarts after a failure. The
+report has file paths, line numbers and package names, but no source
+fragments or secret values. A guest report is available for up to 24 hours,
+an account report for up to a year. See [how we handle code](https://sandbo.ru/trust).
+
 The scanner, storage and account system aren't in this repository. Reading
 this code can't tell you what runs on the hosted service or whether your
 agent will follow the instructions.
@@ -35,12 +41,14 @@ agent will follow the instructions.
 ## Check the hosted service before connecting
 
 Use a copy of this release you trust independently of the server, outside
-the project you're checking. With Python 3.11+ and OpenSSL 3, compare the
+the project you're checking. With Python 3.11+ on Linux, macOS or Windows, compare the
 actual client URL to `https://sandbo.ru/mcp` and run:
 
 ```sh
 python3 -I verify.py https://sandbo.ru/mcp --language en
 ```
+
+On Windows use `python` or `py -3` instead of `python3`.
 
 The [verifier](verify.py) uses the [release key](sandbo.pub), not a key
 from the remote server. It checks the signed passport, the selected guide
@@ -51,8 +59,8 @@ the scanner or the code running on the host. It doesn't change your client.
 ## Use MCP without changing your project's settings
 
 If the current chat cannot attach a temporary MCP server, use the
-[standalone client](session.py) in a fresh private directory (mode `0700`)
-outside the project. Use the same trusted release and prerequisites as above.
+[standalone client](session.py) in a fresh private directory (mode `0700`,
+on Windows a folder inside your user profile) outside the project. Use the same trusted release and prerequisites as above.
 Run `python3 -I session.py login`, open `verification_uri_complete` on
 sandbo.ru and check the code against `user_code`. If the link doesn't work,
 enter the code at `verification_uri`. Approve access to your account or

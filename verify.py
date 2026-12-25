@@ -1,6 +1,6 @@
 """Verify Sandbo public discovery without installing or configuring an MCP client.
 
-Use Python 3.11+, OpenSSL 3 and the sandbo.pub from the same trusted release
+Use Python 3.11+ on Linux, macOS or Windows and the sandbo.pub from the same trusted release
 as this script. Never replace the key with one supplied by the endpoint.
 """
 
@@ -10,9 +10,8 @@ import hashlib
 import http.client
 import json
 import re
-import subprocess
+import ssl
 import sys
-import tempfile
 import threading
 import time
 from contextlib import suppress
@@ -31,13 +30,20 @@ FIXED = {
     'register': ORIGIN + '/oauth/register',
     'device': ORIGIN + '/oauth/device',
     'upload_prefix': ORIGIN + '/mcp/upload/',
-    'version': '1.6.0',
+    'version': '1.7.0',
 }
 GUIDES = {'en': '/docs/agent.en.md', 'ru': '/docs/agent.md'}
 METHODS = ('initialize', 'tools/list', 'resources/list', 'prompts/list')
 PUBLIC_KEY = Path(__file__).resolve().with_name('sandbo.pub')
 MAX_BYTES = 1024 * 1024
 TIMEOUT = 10
+MAC_ROOTS = Path('/etc/ssl/cert.pem')
+
+# Ed25519 (RFC 8032): only public values below, so timing reveals nothing.
+Point = tuple[int, int, int, int]
+P = 2**255 - 19
+ORDER = 2**252 + 27742317777372353535851937790883648493
+D = -121665 * pow(121666, -1, P) % P
 
 
 def require(condition: bool) -> None:
@@ -64,6 +70,14 @@ def parse(body: bytes, fields: set[str]) -> dict[str, Any]:
     return result
 
 
+def connect(timeout: float) -> http.client.HTTPSConnection:
+    context = ssl.create_default_context()
+    if sys.platform == 'darwin' and MAC_ROOTS.is_file():
+        # Python from python.org ignores the system roots until configured.
+        context.load_verify_locations(MAC_ROOTS)
+    return http.client.HTTPSConnection('sandbo.ru', timeout=timeout, context=context)
+
+
 def request(path: str, language: str, payload: bytes | None = None) -> bytes:
     """One direct HTTPS request; no redirects, proxy, cookies or credentials."""
     headers = {'Accept-Language': language}
@@ -76,7 +90,7 @@ def request(path: str, language: str, payload: bytes | None = None) -> bytes:
         # Report failure solely through the missing reply: even an unexpected
         # HTTP parser exception must not print a traceback with server data.
         with suppress(Exception):
-            conn = http.client.HTTPSConnection('sandbo.ru', timeout=TIMEOUT)
+            conn = connect(TIMEOUT)
             try:
                 method = 'GET' if payload is None else 'POST'
                 conn.request(method, path, body=payload, headers=headers)
@@ -96,6 +110,54 @@ def request(path: str, language: str, payload: bytes | None = None) -> bytes:
     return replies[0]
 
 
+def decode(raw: bytes) -> Point:
+    y = int.from_bytes(raw, 'little')
+    odd, y = y >> 255, y & (2**255 - 1)
+    require(y < P)
+    square = (y * y - 1) * pow(D * y * y + 1, -1, P) % P
+    x = pow(square, (P + 3) // 8, P)
+    if (x * x - square) % P:
+        x = x * pow(2, (P - 1) // 4, P) % P
+    require((x * x - square) % P == 0 and (x != 0 or not odd))
+    if x & 1 != odd:
+        x = P - x
+    return x, y, 1, x * y % P
+
+
+def add(left: Point, right: Point) -> Point:
+    a = (left[1] - left[0]) * (right[1] - right[0]) % P
+    b = (left[1] + left[0]) * (right[1] + right[0]) % P
+    c = 2 * left[3] * right[3] * D % P
+    d = 2 * left[2] * right[2] % P
+    e, f, g, h = b - a, d - c, d + c, b + a
+    return e * f % P, g * h % P, f * g % P, e * h % P
+
+
+def multiply(scalar: int, point: Point) -> Point:
+    result = (0, 1, 1, 0)
+    while scalar:
+        if scalar & 1:
+            result = add(result, point)
+        point = add(point, point)
+        scalar >>= 1
+    return result
+
+
+BASE = decode((4 * pow(5, -1, P) % P).to_bytes(32, 'little'))
+
+
+def check_ed25519(key: bytes, signature: bytes, message: bytes) -> None:
+    require(len(key) == 32 and len(signature) == 64)
+    scalar = int.from_bytes(signature[32:], 'little')
+    require(scalar < ORDER)
+    digest = hashlib.sha512(signature[:32] + key + message).digest()
+    factor = int.from_bytes(digest, 'little') % ORDER
+    left = multiply(scalar, BASE)
+    right = add(decode(signature[:32]), multiply(factor, decode(key)))
+    require((left[0] * right[2] - right[0] * left[2]) % P == 0)
+    require((left[1] * right[2] - right[1] * left[2]) % P == 0)
+
+
 def verify_signature(passport: dict[str, Any], encoded: str) -> None:
     signature = base64.b64decode(encoded, validate=True)
     require(len(signature) == 64 and base64.b64encode(signature).decode() == encoded)
@@ -107,33 +169,7 @@ def verify_signature(passport: dict[str, Any], encoded: str) -> None:
     require(
         len(key) == 44 and key.startswith(bytes.fromhex('302a300506032b6570032100'))
     )
-    with tempfile.TemporaryDirectory() as folder:
-        root = Path(folder)
-        (root / 'key.der').write_bytes(key)
-        (root / 'signature').write_bytes(signature)
-        (root / 'message').write_bytes(SCHEMA.encode() + b'\n' + canonical(passport))
-        subprocess.run(
-            [
-                'openssl',
-                'pkeyutl',
-                '-verify',
-                '-rawin',
-                '-pubin',
-                '-keyform',
-                'DER',
-                '-inkey',
-                str(root / 'key.der'),
-                '-sigfile',
-                str(root / 'signature'),
-                '-in',
-                str(root / 'message'),
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=TIMEOUT,
-            check=True,
-        )
+    check_ed25519(key[12:], signature, SCHEMA.encode() + b'\n' + canonical(passport))
 
 
 def check_time(passport: dict[str, Any]) -> None:
@@ -227,7 +263,6 @@ def main(argv: list[str] | None = None) -> int:
         LookupError,
         OSError,
         RuntimeError,
-        subprocess.SubprocessError,
     ):
         print('Sandbo verification failed. Do not connect.', file=sys.stderr)
         return 1

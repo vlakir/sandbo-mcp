@@ -2,6 +2,15 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.7.0 — 2026-12-25
+
+- The standalone client and the verifier run on Linux, macOS and Windows with
+  Python 3.11+. The passport signature is checked in Python (Ed25519, RFC 8032),
+  so OpenSSL is no longer needed.
+- On Windows the client works only from a folder inside the user profile.
+- JSON on stdin is read as UTF-8 regardless of the console encoding.
+- The README says that Sandbo doesn't keep the code and how long reports live.
+
 ## 1.6.0 — 2026-12-22
 
 New tool `check_settings`: read which checks of a project are switched off,
