@@ -11,7 +11,7 @@ ENGLISH = {
         'renewal_prompt.period_id (accounts only).'
     ),
     'start_upload': (
-        'Get a single-use URL for a ZIP upload (POST, 20 MiB, up to 15 minutes). '
+        'Get a single-use URL for a ZIP upload (POST, 50 MiB, up to 15 minutes). '
         'Use project_id for a new snapshot of an existing ZIP project, or name for '
         'a new archive. Keep the URL private. Requesting a URL does not '
         'spend a check. Always get separate consent to share code. Check '
@@ -19,7 +19,9 @@ ENGLISH = {
         'sha256. If true for a non-training ZIP, only after an explicit yes for '
         'this version send ownership=declared-v1 with the final ZIP’s sha256. '
         'Save the declaration with the report. On refusal never retry without '
-        'a declaration.'
+        'a declaration. A big archive is checked for several minutes: give the '
+        'upload command up to 8 minutes. If it is cut off or says upload_unknown, '
+        'wait two minutes and call upload_status.'
     ),
     'upload_status': (
         'Look up an upload by upload_id. The status is pending, running, done '
@@ -75,7 +77,10 @@ ENGLISH = {
         'commit, send ownership=declared-v1 with the full sha and repo_name='
         'no-personal-data-v1 after separate confirmation that the repository name '
         'does not contain the owner’s personal data. Save the declaration with '
-        'the report. On refusal never retry without a declaration.'
+        'the report. On refusal never retry without a declaration. '
+        'A big repository takes a few minutes: if the call ends without an answer '
+        'or with service_unavailable, wait two minutes and call projects and '
+        'reports. Do not call again at once, even if Retry-After is shorter.'
     ),
     'connect_project': (
         'When connecting a new project, call account with {} first to check '
@@ -130,7 +135,7 @@ TOOLS: list[dict[str, object]] = [
     {
         'name': 'start_upload',
         'description': 'Выдать одноразовый адрес для загрузки ZIP-архива проекта (POST '
-        '/mcp/upload/<секрет>, 20 МиБ, до 15 минут). Не раскрывай адрес. '
+        '/mcp/upload/<секрет>, 50 МиБ, до 15 минут). Не раскрывай адрес. '
         'project_id — догрузка версии в существующий ZIP-проект; name — имя '
         'нового архива. Квота только предпроверяется, списывается за '
         'состоявшуюся проверку. Всегда отдельно получи согласие на передачу кода. '
@@ -138,7 +143,9 @@ TOOLS: list[dict[str, object]] = [
         'пропусти ownership и sha256. При true для рабочего ZIP после явного «да» '
         'для этой версии передай ownership=declared-v1 вместе с sha256 готового ZIP. '
         'Сохрани declaration вместе с отчётом. После отказа не повторяй запрос '
-        'без заявления.',
+        'без заявления. Большой архив проверяется несколько минут: дай команде '
+        'загрузки до 8 минут. Если она оборвалась или вернула upload_unknown, '
+        'подожди две минуты и вызови upload_status.',
         'arguments': ['project_id', 'name', 'ownership', 'sha256'],
         'errors': [
             'login_required',
@@ -347,7 +354,10 @@ TOOLS: list[dict[str, object]] = [
         'и коммита передай ownership=declared-v1 с полным sha и repo_name='
         'no-personal-data-v1 после отдельного подтверждения, что в названии '
         'репозитория нет персональных данных владельца. Сохрани declaration '
-        'вместе с отчётом. После отказа не повторяй запрос без заявления.',
+        'вместе с отчётом. После отказа не повторяй запрос без заявления. '
+        'Большой репозиторий проверяется несколько минут: если вызов оборвался '
+        'без ответа или вернул service_unavailable, подожди две минуты и вызови '
+        'projects и reports. Не повторяй вызов сразу, даже если Retry-After меньше.',
         'arguments': ['project_id', 'sha', 'ownership', 'repo_name'],
         'errors': [
             'invalid_arguments',

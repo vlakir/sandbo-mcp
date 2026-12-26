@@ -282,10 +282,29 @@ def test_upload_exact_snapshot_no_bearer(tmp_path, cli, wire, declared):
         '/mcp/upload/' + SECRET,
         {'Content-Type': 'application/zip', 'Idempotency-Key': UPLOAD_ID},
         ZIP,
+        session.UPLOAD_SECONDS,
     )
     assert SECRET not in (tmp_path / session.STATE).read_text()
     cli('upload', str(archive), failed=True)
     assert wire.call_count == 2
+
+
+@pytest.mark.parametrize(
+    'lost', [TimeoutError(), session.http.client.RemoteDisconnected(), (504, b'<html>')]
+)
+def test_lost_upload_answer_names_the_next_step(tmp_path, cli, wire, capsys, lost):
+    assert session.UPLOAD_SECONDS > 420  # nginx of the service.
+    session.save({'access_token': TOKEN, 'declarations_enabled': False})
+    wire.side_effect = [
+        rpc(upload_id=UPLOAD_ID, upload_url=URL, method='POST', curl=URL),
+        lost,
+    ]
+    cli('call', 'start_upload', stdin={'name': 'sample', 'local_sha256': DIGEST})
+    archive = tmp_path / 'snapshot.zip'
+    archive.write_bytes(ZIP)
+    assert session.main(['upload', str(archive)]) == 1
+    error = json.loads(capsys.readouterr().err)
+    assert error == {'status': 504, 'error': 'upload_unknown'}
 
 
 @pytest.mark.parametrize(
