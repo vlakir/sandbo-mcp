@@ -5,10 +5,13 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from sandbo_mcp.exits import offer
 from sandbo_mcp.prompts import (
     fix_prompt,
+    free_repeat,
     limit_offer,
     renewal_offer,
+    report_gap,
     text,
     upload_guidance,
 )
@@ -17,7 +20,9 @@ if TYPE_CHECKING:
     from sandbo_mcp.core import Access
 
 _RULES = ' disabled applied_count newer'
-_CHECK = 'report_id report_url project_id time status cached charged found' + _RULES
+_CHECK = (
+    'report_id report_url project_id time status cached charged found sections' + _RULES
+)
 _CONNECTION = 'connected verified status repo platform project_id link marker'
 _FIELDS = {
     'account': 'plan scope rights checks_month unverified_checks_month apps '
@@ -32,8 +37,8 @@ _FIELDS = {
     'reports': 'project reports',
     'report': 'report_id project time sha status found verdict counts sections rules '
     'report_url' + _RULES,
-    'findings': 'report_id count findings' + _RULES,
-    'fix_prompt': 'report_id findings',
+    'findings': 'report_id count findings sections' + _RULES,
+    'fix_prompt': 'report_id findings sections',
     'compare_reports': 'status before after gaps counts categories',
     'check_project': _CHECK + ' declaration',
     'recheck': _CHECK,
@@ -102,7 +107,9 @@ _NESTED = {
     'coverage': _SECTIONS,
     'gaps': _SECTIONS,
     'categories': _CATEGORIES,
-    **dict.fromkeys(_SECTIONS.split(), 'status rules complete advisories reasons'),
+    **dict.fromkeys(
+        _SECTIONS.split(), 'status rules complete advisories reasons failure'
+    ),
     **dict.fromkeys(_CATEGORIES.split(), 'source rule before after needs_human reason'),
 }
 _UPLOAD = re.compile(r'https://sandbo\.ru/mcp/upload/[a-zA-Z0-9_-]{43}')
@@ -160,6 +167,22 @@ def _empty(value: object) -> bool:
     )
 
 
+def _unfinished(value: object) -> bool:
+    """
+    The cabinet adds ``used``, the finished checks, when a report may be repeated
+    for free: then ``used`` and ``remaining`` do not make up the ``limit``.
+    """
+    if not isinstance(value, dict):
+        return False
+    used, left, limit = (value.get(key) for key in ('used', 'remaining', 'limit'))
+    return (
+        isinstance(used, int)
+        and isinstance(left, int)
+        and isinstance(limit, int)
+        and used + left < limit
+    )
+
+
 def _renewal_hint(plan: object, prompt: object) -> str:
     if not isinstance(prompt, dict) or prompt.keys() != {
         'period_id',
@@ -189,7 +212,15 @@ def _renewal_hint(plan: object, prompt: object) -> str:
 
 def _budget_hint(data: dict[str, object], mode: str) -> None:
     if mode == 'guest':
-        if _empty(data.get('checks')):
+        if _unfinished(data.get('checks')):
+            data['hint'] = (
+                text(
+                    'One report is incomplete because of a failure of Sandbo. ',
+                    'Один отчёт неполный из-за сбоя Sandbo. ',
+                )
+                + free_repeat()
+            )
+        elif _empty(data.get('checks')):
             data['hint'] = limit_offer(guest=True)
         return
     if data.get('plan') != 'Free':
@@ -203,7 +234,7 @@ def _budget_hint(data: dict[str, object], mode: str) -> None:
         data['hint'] = ', '.join(limits) + ': ' + limit_offer(guest=False)
 
 
-def _rules_hint(name: str, data: dict[str, object]) -> None:
+def _rules_hint(name: str, data: dict[str, object], *, guest: bool) -> None:
     """A local reminder to name switched-off checks and newer rules."""
     if name == 'check_settings':
         if data.get('changes'):
@@ -236,6 +267,22 @@ def _rules_hint(name: str, data: dict[str, object]) -> None:
                 'проверяли — скажи об этом и предложи перепроверку.',
             )
         )
+    sections = data.get('sections')
+    code = sections.get('code') if isinstance(sections, dict) else None
+    if name in ('findings', 'check_project', 'recheck'):
+        if gap := report_gap(sections, guest=guest):
+            parts.append(gap)
+        elif data.get('status') == 'partial':
+            parts.append(
+                text(
+                    'The report is partial: found: false proves nothing. See what was '
+                    'not checked in sections of report or at report_url.',
+                    'Отчёт неполный: found: false ничего не доказывает. Что не '
+                    'проверено, смотри в sections ответа report или по report_url.',
+                )
+            )
+    if isinstance(code, dict) and code.get('status') == 'no_sources':
+        parts.append(offer('no_sources'))
     if parts:
         data['hint'] = ' '.join(parts)
 
@@ -262,42 +309,17 @@ def render(
         _check_nested(key, value)
     if 'error' in data:
         data.pop('hint', None)
-        if name == 'upload_status' and data['error'] == 'project_mismatch':
-            data['message'] = text(
-                'The second ZIP could not be matched to the first. The follow-up '
-                'check was not spent. Check the archive root and file selection. '
-                'Do not retry automatically.',
-                'Второй ZIP не удалось связать с первым. Контрольная проверка '
-                'не потрачена. Проверь корень и состав архива, не повторяй '
-                'загрузку автоматически.',
-            )
-        if access.mode == 'guest' and data['error'] == 'quota_exhausted':
-            data['hint'] = limit_offer(guest=True)
-        elif data['error'] in ('quota_exhausted', 'apps_limit', 'repo_not_verified'):
-            data['hint'] = text(
-                'Check account now. Follow renewal_prompt first; otherwise only '
-                'address the blocking limit.',
-                'Сейчас проверь account. Приоритет у renewal_prompt, иначе '
-                'предлагай только решение для мешающего лимита.',
-            )
-        elif data['error'] == 'critical_confirmation_required':
-            data['hint'] = text(
-                'Nothing changed. Retell this risk to the owner in plain words and '
-                'ask. Call again with confirm_critical="true" only after an explicit '
-                'yes from the owner in this chat.',
-                'Ничего не изменено. Перескажи владельцу этот риск простыми словами '
-                'и спроси. Повтори вызов с confirm_critical="true" только после его '
-                'явного «да» в этом чате.',
-            )
-        elif 'training_project' in access.tools and data['error'] in (
+        hint = offer(data['error'], name, guest=access.mode == 'guest')
+        if 'training_project' in access.tools and data['error'] in (
             'check_failed',
             'upload_invalid',
             'upload_expired',
         ):
-            data['hint'] = text(
+            hint += ' ' + text(
                 'For debugging, training_project does not spend regular checks.',
                 'Для отладки доступен training_project: рабочая квота не тратится.',
             )
+        data['hint'] = hint
         return data
     if name == 'account':
         if 'declarations_enabled' in data and not isinstance(
@@ -321,13 +343,16 @@ def render(
             else text(
                 'Connect the project in Sandbo. To verify it, ask support or use '
                 'a .sandbo-verify file in the repository root. Do not give your agent '
-                'GitHub or GitFlic tokens.',
+                'GitHub or GitFlic tokens. If the repository is private or the host '
+                'does not answer, offer to check a ZIP through start_upload.',
                 'Подключи проект в кабинете Sandbo. Подтверждение — меткой '
                 '.sandbo-verify в корне репозитория или через поддержку. '
-                'Не передавай агенту токены GitHub или GitFlic.',
+                'Не передавай агенту токены GitHub или GitFlic. Если репозиторий '
+                'закрыт или площадка не отвечает, предложи проверить ZIP через '
+                'start_upload.',
             )
         )
-    _rules_hint(name, data)
+    _rules_hint(name, data, guest=access.mode == 'guest')
     if name == 'account' and access.mode == 'guest':
         tools = data.get('tools')
         if (

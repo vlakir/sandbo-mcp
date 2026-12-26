@@ -2,6 +2,40 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.8.1 — 2026-12-27
+
+- The guides put a permanent MCP connection first, the temporary client second.
+  The signed passport is optional for a permanent connection: the client checks
+  the address and its certificate. `session.py` still checks the passport.
+- A ZIP can be sent by `curl` that reads the one-time address from standard
+  input. Before, the hints told such an agent to stop.
+- A request without a token says how to sign in and what to offer if the client
+  cannot.
+- `session.py` starts on Python 3.11, 3.12 and 3.13 again. In 1.8.0 it needed
+  3.14 and stopped with a `SyntaxError`.
+- On Python 3.6–3.10 the client and `verify.py` name a way out: another installed
+  version, a permanent MCP connection or a ZIP in the cabinet.
+- Instead of one `Sandbo session failed.` the client prints a code and the next
+  step in `next`: `session_exists`, `file_changed`, `client_busy`, `unsafe_folder`,
+  `network_error`, `verification_failed` and others. Every error of the tools
+  passes through the client with a next step of its own.
+- Every refusal of the server has `hint`: what the agent does itself and what it
+  offers the owner. A report that read no program code says so. A way out never
+  replaces consent.
+- `upload_status` says that a `pending` ZIP has not arrived and what to do next.
+- `human_alternative` leads to a page that opens in a browser.
+- `initialize` without a token answers 401 with `WWW-Authenticate`. After 200
+  Claude Code and Cursor took the server for connected and never offered the
+  login. `verify.py` of any release still reads the signed greeting, and the
+  lists of tools, prompts and resources stay open.
+- Cursor and VS Code can sign in: the service accepts Cursor's own redirect
+  address and any port of a registered loopback address. Older VS Code registers six
+  addresses at once: up to ten are accepted.
+- A refused ZIP comes with the exact reason and what to change: RAR, encrypted,
+  links only, too large, too slow to read, another project.
+- When a part of the code or of the dependencies was not checked, `findings`,
+  `fix_prompt` and the checks say so. An empty list no longer looks clean.
+
 ## 1.8.0 — 2026-12-26
 
 - A ZIP may be up to 50 MiB, 250 MiB unpacked (before: 20 and 100 MiB).
