@@ -23,7 +23,7 @@ _FIELDS = {
     'account': 'plan scope rights checks_month unverified_checks_month apps '
     'upload_limit_bytes training declarations_enabled renewal_prompt',
     'start_upload': 'upload_id upload_url method expires_in expires_at max_bytes '
-    'project_id name human_alternative declaration',
+    'upload_limit_bytes project_id name human_alternative declaration',
     'upload_status': 'upload_id project_id status human_alternative report_id declaration '
     'report_url error message hint' + _RULES,
     'training_project': 'project project_id archive_url fixed_archive_url sha256 '
@@ -46,7 +46,7 @@ _GUEST_FIELDS = {
     'account': 'mode project_id expires_at checks max_bytes manage_url tools '
     'declarations_enabled',
     'start_upload': 'upload_id upload_url method expires_in expires_at max_bytes '
-    'project_id name declaration',
+    'upload_limit_bytes project_id name declaration',
     'upload_status': 'upload_id project_id status report_id report_url error message declaration',
     'report': _FIELDS['report'] + ' receipt manage_url',
 }

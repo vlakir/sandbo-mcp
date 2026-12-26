@@ -27,8 +27,10 @@ LOCK = '.lock'
 DEVICE = 'https://sandbo.ru/device'
 RESOURCE = 'https://sandbo.ru/mcp'
 GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
-MAX_ZIP = 20 * 1024 * 1024
+MAX_ZIP = 50 * 1024 * 1024
 MAX_RESPONSE = 4 * 1024 * 1024
+# The service answers an upload within 420 s: a big project takes minutes.
+UPLOAD_SECONDS = 430
 UPLOAD = re.compile(r'https://sandbo\.ru/mcp/upload/([a-zA-Z0-9_-]{43})')
 Object = dict[str, Any]
 PUBLIC_ERRORS = frozenset(
@@ -54,6 +56,7 @@ PUBLIC_ERRORS = frozenset(
         'access_denied',
         'invalid_grant',
         'not_found',
+        'upload_unknown',
     }
 )
 
@@ -106,10 +109,14 @@ verify = load_verifier()
 
 
 def request(
-    method: str, path: str, headers: dict[str, str], body: bytes
+    method: str,
+    path: str,
+    headers: dict[str, str],
+    body: bytes,
+    timeout: float = 120,
 ) -> tuple[int, bytes]:
     """One direct TLS request. No environment proxy, redirect or retry."""
-    conn = verify.connect(120)
+    conn = verify.connect(timeout)
     try:
         conn.request(method, path, body=body, headers=headers)
         with conn.getresponse() as response:
@@ -308,7 +315,8 @@ def ticket(data: Object, digest: str) -> Object:
     require(data.get('method', 'POST') == 'POST')
     require(re.fullmatch('[0-9a-f]{32}', data['upload_id']) is not None)
     require(re.fullmatch('[0-9a-f]{64}', digest) is not None)
-    limit = data.get('max_bytes', MAX_ZIP)
+    # `max_bytes` stays small for clients before 1.8.0.
+    limit = data.get('upload_limit_bytes', data.get('max_bytes', MAX_ZIP))
     ttl = data.get('expires_in', 900)
     require(type(limit) is int and 0 < limit <= MAX_ZIP)
     require(type(ttl) is int and 0 < ttl <= 900)
@@ -421,12 +429,22 @@ def upload(state: Object, path: str) -> Object:
         body = stream.read(info.st_size + 1)
     require(len(body) == info.st_size)
     require(hashlib.sha256(body).hexdigest() == pending['sha256'])
-    status, raw = request(
-        'POST',
-        '/mcp/upload/' + secret,
-        {'Content-Type': 'application/zip', 'Idempotency-Key': pending['upload_id']},
-        body,
-    )
+    try:
+        status, raw = request(
+            'POST',
+            '/mcp/upload/' + secret,
+            {
+                'Content-Type': 'application/zip',
+                'Idempotency-Key': pending['upload_id'],
+            },
+            body,
+            UPLOAD_SECONDS,
+        )
+    except OSError, http.client.HTTPException:
+        # The check may be running: its result is known to `upload_status` only.
+        raise ServiceError(504, {'error': 'upload_unknown'}) from None
+    if status in (502, 504):
+        raise ServiceError(504, {'error': 'upload_unknown'})
     check_status(status, raw)
     require(status in (200, 202))
     data = parse(raw)

@@ -2,6 +2,16 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.8.0 — 2026-12-26
+
+- A ZIP may be up to 50 MiB, 250 MiB unpacked (before: 20 and 100 MiB).
+  `start_upload` returns the size in `upload_limit_bytes`; `max_bytes` keeps
+  the old number for clients before 1.8.0, which refuse a larger one.
+- `session.py upload` waits up to 430 seconds instead of 120. If the answer
+  is lost, it says `upload_unknown`: read `upload_status`, don't upload again.
+- `check_project` tells the agent what to do when a big repository takes
+  longer than the call: wait and read the report, don't start again.
+
 ## 1.7.1 — 2026-12-25
 
 When many agents call at the same moment, a request waits up to 5 seconds
