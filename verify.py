@@ -4,6 +4,21 @@ Use Python 3.11+ on Linux, macOS or Windows and the sandbo.pub from the same tru
 as this script. Never replace the key with one supplied by the endpoint.
 """
 
+import sys
+
+NEXT = (
+    'Next: get the current release from https://github.com/vlakir/sandbo-mcp/releases '
+    'and check it again. If that is impossible, tell the owner why and offer to upload '
+    'a ZIP at https://sandbo.ru/cabinet/ after free sign-up. Install nothing without '
+    'consent.'
+)
+# Python 3.6-3.10 can parse this file (so no __future__ annotations): they get a way out, not a SyntaxError.
+if sys.version_info < (3, 11):
+    sys.exit(
+        'Python 3.11 or newer is needed. Look for another installed version: '
+        'python3.13, python3.12, py -3. ' + NEXT
+    )
+
 import argparse
 import base64
 import hashlib
@@ -11,7 +26,6 @@ import http.client
 import json
 import re
 import ssl
-import sys
 import threading
 import time
 from contextlib import suppress
@@ -30,7 +44,7 @@ FIXED = {
     'register': ORIGIN + '/oauth/register',
     'device': ORIGIN + '/oauth/device',
     'upload_prefix': ORIGIN + '/mcp/upload/',
-    'version': '1.8.0',
+    'version': '1.8.1',
 }
 GUIDES = {'en': '/docs/agent.en.md', 'ru': '/docs/agent.md'}
 METHODS = ('initialize', 'tools/list', 'resources/list', 'prompts/list')
@@ -247,7 +261,9 @@ def verify(url: str, language: str) -> None:
 class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         # The proposed URL may itself contain credentials or control characters.
-        self.exit(2, 'Usage: python3 verify.py URL [--language en|ru]\n')
+        self.exit(
+            2, 'Usage: python3 verify.py https://sandbo.ru/mcp [--language en|ru]\n'
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -264,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         OSError,
         RuntimeError,
     ):
-        print('Sandbo verification failed. Do not connect.', file=sys.stderr)
+        print('Sandbo verification failed. Do not connect.', NEXT, file=sys.stderr)
         return 1
     print('Sandbo passport, guide and public MCP discovery verified.')
     return 0

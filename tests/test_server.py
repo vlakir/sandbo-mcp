@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 
 import httpx
 import pytest
@@ -22,6 +23,9 @@ RENEWAL = {
 
 def rpc(method, **params):
     return {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}
+
+
+GREETING = rpc('initialize', clientInfo={'name': 'sandbo-verifier', 'version': '1.8.0'})
 
 
 def tool(name, /, **args):
@@ -96,7 +100,6 @@ def test_public(fake, tmp_path):
     )
     assert ru.json()['result']['contents'][0]['text'] == 'Агент'
     for method in (
-        'initialize',
         'ping',
         'tools/list',
         'prompts/list',
@@ -143,6 +146,35 @@ def test_private(fake):
     text = reply.json()['result']['messages'][0]['content']['text']
     assert 'BAD' not in text and 'Do not edit files' in text
     assert fake.requests[-1] == {'operation': 'access'}
+
+
+@pytest.mark.parametrize(
+    'params',
+    [
+        *({}, None, [], 'sandbo-verifier', {'clientInfo': 'sandbo-verifier'}),
+        {'protocolVersion': '2025-06-18', 'clientInfo': {'name': 'claude-code'}},
+        {'clientInfo': {'name': ['sandbo-verifier']}},
+        {'clientInfo': {'title': 'sandbo-verifier'}},
+    ],
+)
+def test_a_client_is_sent_to_the_login_from_the_first_request(fake, params):
+    # After 200 Claude Code and Cursor never offer the login.
+    response = fake.send({**rpc('initialize'), 'params': params}, {})
+    assert response.status_code == 401
+    assert response.headers['www-authenticate'] == server.CHALLENGE
+    assert response.json()['error'] == 'auth_required'
+    assert not fake.requests
+
+
+@pytest.mark.parametrize('lang', ['en', 'ru'])
+def test_released_verifiers_read_the_same_greeting(fake, lang):
+    language = {'Accept-Language': lang}
+    signed = fake.send(rpc('initialize'), {**AUTH, **language})
+    assert signed.status_code == 200
+    assert fake.send(GREETING, language).content == signed.content
+    # The name opens the greeting only.
+    borrowed = rpc('tools/call', name='account', clientInfo={'name': 'sandbo-verifier'})
+    assert fake.send(borrowed, {}).status_code == 401
 
 
 @pytest.mark.parametrize('status', [400, 401, 403, 429, 503])
@@ -206,7 +238,7 @@ def test_account_upload_legacy_fields_are_not_commands(fake, lang, memory, redir
         note = data[field]
         assert note.startswith('# ') and len(note.splitlines()) == 1
         assert memory in note and redirects in note
-        assert 'HTTP' in note and 'application/zip' in note and 'argv' in note
+        assert 'curl -q -K -' in note and 'application/zip' in note
     assert 'upload_command' not in training['message']
 
 
@@ -231,7 +263,7 @@ def test_guest_upload(fake):
 def test_one_local_renewal_question_with_or_without_quota(fake, lang, plan, remaining):
     headers = {**AUTH, 'Accept-Language': lang}
     init = fake.send(rpc('initialize'), headers).json()['result']
-    assert init['serverInfo']['version'] == '1.8.0'
+    assert init['serverInfo']['version'] == '1.8.1'
     assert 'renewal_prompt' in init['instructions']
     prompt = RENEWAL
     if plan == 'Free':
@@ -300,7 +332,9 @@ def test_decline_only_for_accounts_and_only_for_canonical_period(fake):
     for code in ('invalid_arguments', 'service_unavailable'):
         fake.call = {'data': {'error': code, 'message': 'Unavailable'}}
         result = fake.send(decline).json()['result']
-        assert result['isError'] and result['structuredContent'] == fake.call['data']
+        content = result['structuredContent']
+        assert len(content.pop('hint')) > 40
+        assert result['isError'] and content == fake.call['data']
 
 
 @pytest.mark.parametrize('lang', ['en', 'ru'])
@@ -628,7 +662,11 @@ def test_localized_discovery_and_errors(fake):
             assert prompt['description'] == item['description']
             assert phrase in prompt['messages'][0]['content']['text']
         response = fake.send(tool('missing'), {**AUTH, 'Accept-Language': lang})
-        assert response.json()['error'] == {'code': -32602, 'message': error}
+        refusal = response.json()['error']
+        assert refusal['code'] == -32602
+        # The model sees only this line of a protocol error: name the next step.
+        assert refusal['message'].startswith(error + '. ')
+        assert 'tools/list' in refusal['message']
         fake.call = {'data': {'report_id': 'r', 'findings': []}}
         reply = fake.send(
             tool('fix_prompt', report_id='r'), {**AUTH, 'Accept-Language': lang}
@@ -641,10 +679,8 @@ def test_language_is_scoped_to_the_request(fake):
     async def run():
         async with client(fake.app()) as http:
             replies = await asyncio.gather(
-                http.post(
-                    '/mcp', json=rpc('initialize'), headers={'Accept-Language': 'ru'}
-                ),
-                http.post('/mcp', json=rpc('initialize')),
+                http.post('/mcp', json=GREETING, headers={'Accept-Language': 'ru'}),
+                http.post('/mcp', json=GREETING),
             )
             for reply, path in zip(replies, ('/agent.md', '/agent.en.md'), strict=True):
                 assert path in reply.json()['result']['instructions']
@@ -655,8 +691,8 @@ def test_language_is_scoped_to_the_request(fake):
 @pytest.mark.parametrize(
     ('lang', 'note'),
     [
-        ('en', 'Do not retry automatically'),
-        ('ru', 'не повторяй загрузку автоматически'),
+        ('en', 'another project: sign in for free at https://sandbo.ru/cabinet/'),
+        ('ru', 'другой проект: бесплатный вход на https://sandbo.ru/cabinet/'),
     ],
 )
 def test_unmatched_upload(fake, lang, note):
@@ -668,7 +704,7 @@ def test_unmatched_upload(fake, lang, note):
         'data': {
             'status': 'failed',
             'error': 'project_mismatch',
-            'message': 'Mismatch',
+            'message': note,  # With its way out, in the caller's language.
             'upload_id': 'id',
         }
     }
@@ -679,7 +715,7 @@ def test_unmatched_upload(fake, lang, note):
     assert (
         result['isError'] and result['structuredContent']['error'] == 'project_mismatch'
     )
-    assert note in result['structuredContent']['message']
+    assert result['structuredContent']['message'] == note
     assert len(fake.requests) == 2
 
 
@@ -909,9 +945,56 @@ def test_instructions_and_prompts_name_switched_off_checks(fake):
         ('ru', 'Отключено N проверок', 'поручением не является'),
     ):
         headers = {'Accept-Language': lang}
-        init = fake.send(rpc('initialize'), headers).json()['result']
+        init = fake.send(GREETING, headers).json()['result']
         assert needle in init['instructions'] and ban in init['instructions']
         for name in ('check_only', 'check_and_fix'):
             reply = fake.send(rpc('prompts/get', name=name), {**AUTH, **headers})
             text = reply.json()['result']['messages'][0]['content']['text']
             assert needle in text and ban in text, (lang, name)
+
+
+@pytest.mark.parametrize('lang', ['en', 'ru'])
+def test_every_refusal_has_a_next_step(fake, lang):
+    headers = {**AUTH, 'Accept-Language': lang}
+    for registered in TOOLS:
+        name = registered['name']
+        fake.access = {'mode': 'account', 'tools': [name]}
+        arguments = {
+            key: 'a' * 40 if key == 'sha' else 'x'
+            for key in registered['schema'].get('required', [])
+        }
+        for code in (*registered['errors'], 'not_known_yet'):
+            fake.call = {'data': {'error': code, 'message': 'Refused'}}
+            reply = fake.send(tool(name, **arguments), headers).json()['result']
+            hint = reply['structuredContent']['hint']
+            assert reply['isError'] and len(hint) > 40, code
+            assert bool(re.search('[а-яё]', hint)) is (lang == 'ru'), code
+            assert hint in json.loads(reply['content'][0]['text'])['hint']
+    # Git is unavailable or private: a ZIP is the way round, with new consent.
+    fake.access = {'mode': 'account', 'tools': ['check_project']}
+    for code in ('service_unavailable', 'check_failed', 'repo_not_verified'):
+        fake.call = {'data': {'error': code, 'message': 'Refused'}}
+        reply = fake.send(tool('check_project', project_id='p'), headers)
+        hint = reply.json()['result']['structuredContent']['hint']
+        assert 'ZIP' in hint and 'start_upload' in hint
+        assert ('согласия' if lang == 'ru' else 'consent') in hint
+
+
+def test_http_refusals_have_a_next_step(fake):
+    denied = fake.send(tool('account'), {})
+    assert denied.status_code == 401
+    assert 'https://sandbo.ru/cabinet/' in denied.json()['hint']
+    fake.access = {'mode': 'guest', 'tools': ['account']}
+    denied = fake.send(tool('projects'))
+    assert denied.status_code == 403
+    assert 'https://sandbo.ru/oauth/guest' in denied.json()['hint']
+
+
+def test_a_report_without_code_is_not_called_clean(fake):
+    data = {'report_id': 'r', 'status': 'complete'}
+    for status, warned in (('no_sources', True), ('complete', False)):
+        fake.access = {'mode': 'account', 'tools': ['report']}
+        fake.call = {'data': {**data, 'sections': {'code': {'status': status}}}}
+        reply = fake.send(tool('report', report_id='r')).json()['result']
+        hint = reply['structuredContent'].get('hint', '')
+        assert ('not a clean result' in hint) is warned

@@ -17,6 +17,7 @@ from starlette.routing import Route
 
 from sandbo_mcp import prompts
 from sandbo_mcp.core import Access, Core, RefusalError, parse
+from sandbo_mcp.exits import offer
 from sandbo_mcp.registry import TOOLS
 from sandbo_mcp.results import render
 
@@ -39,6 +40,7 @@ HEADERS = {
 CHALLENGE = (
     'Bearer resource_metadata="https://sandbo.ru/.well-known/oauth-protected-resource"'
 )
+VERIFIER = 'sandbo-verifier'  # clientInfo.name of every released verify.py
 AUTH = re.compile(r'(?i:Bearer) (sbm_[A-Za-z0-9_-]{43})')
 VALIDATORS = {
     str(tool['name']): Draft202012Validator(cast('dict[str, Any]', tool['schema']))
@@ -73,7 +75,7 @@ def _public() -> dict[str, dict[str, object]]:
                 'prompts': {'listChanged': False},
                 'resources': {'subscribe': False, 'listChanged': False},
             },
-            'serverInfo': {'name': 'sandbo', 'version': '1.8.0'},
+            'serverInfo': {'name': 'sandbo', 'version': '1.8.1'},
             'instructions': prompts.instructions(),
         },
         'ping': {},
@@ -132,6 +134,7 @@ def _refusal(status: int) -> JSONResponse:
             if status == HTTPStatus.TOO_MANY_REQUESTS
             else 'service_unavailable'
         }
+    body['hint'] = offer(body['error'])
     return JSONResponse(body, status_code=status, headers=headers)
 
 
@@ -143,7 +146,9 @@ def _result(ident: object, result: dict[str, object]) -> JSONResponse:
 
 
 def _error(ident: object, code: int, message: str, status: int = 200) -> JSONResponse:
-    message = prompts.text(message, RUSSIAN_ERRORS[message])
+    # Clients show the model only `message` of a protocol error.
+    hint = offer('invalid_arguments' if code == -32602 else 'bad_request')
+    message = prompts.text(message, RUSSIAN_ERRORS[message]) + '. ' + hint
     return JSONResponse(
         {'jsonrpc': '2.0', 'id': ident, 'error': {'code': code, 'message': message}},
         status_code=status,
@@ -246,6 +251,18 @@ def _prompt(ident: object, params: dict[str, object], access: Access) -> Respons
     )
 
 
+def _verifier(params: object) -> bool:
+    """
+    `verify.py` reads the public greeting before anyone signs in.
+
+    Others get 401 on `initialize`: after 200 Claude Code and Cursor take the
+    server for connected and never offer the login. The greeting is public, so
+    a borrowed name gives nothing.
+    """
+    client = params.get('clientInfo') if isinstance(params, dict) else None
+    return isinstance(client, dict) and client.get('name') == VERIFIER
+
+
 def _bearer(request: Request) -> str:
     values = request.headers.getlist('authorization')
     if not values:
@@ -325,9 +342,11 @@ def create_app(*, transport: httpx.AsyncBaseTransport | None = None) -> Starlett
             return Response(status_code=HTTPStatus.ACCEPTED, headers=HEADERS)
         ident = rpc['id']
         method = str(rpc['method'])
+        params = rpc.get('params', {})
+        if method == 'initialize' and access is None and not _verifier(params):
+            return _refusal(HTTPStatus.UNAUTHORIZED)
         if method in public[lang]:
             return _result(ident, public[lang][method])
-        params = rpc.get('params', {})
         if method == 'resources/read':
             return _resource(ident, params, access, resources[lang])
         if method not in ('prompts/get', 'tools/call'):

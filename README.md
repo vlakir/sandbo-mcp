@@ -116,9 +116,11 @@ Don't paste a live token into this example.
 1. [server.py](src/sandbo_mcp/server.py) handles `POST /mcp`, checks input
    and limits load. No sessions, batch requests or event streams.
 2. [core.py](src/sandbo_mcp/core.py) checks any supplied token, even on
-   `initialize`. Only permitted calls go to the backend over a Unix socket.
+   `initialize`. Without a token `initialize` answers 401, so that a client
+   starts the login; only `verify.py` reads the greeting. Only permitted calls go to the backend over a Unix socket.
 3. [results.py](src/sandbo_mcp/results.py) checks reply fields and upload
-   URLs. Pass `upload_url` directly to your HTTP client in memory. The old
+   URLs. Pass `upload_url` to an HTTP client in memory or to `curl` on
+   standard input, never in its arguments. The old
    `curl` and `upload_command` fields contain guidance, not commands.
 4. [Tests](tests/test_server.py) show what happens with a bad token, a
    tampered URL or an unexpected field. To build the package, run `uv build`.

@@ -21,6 +21,7 @@ assert spec and spec.loader
 verify = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verify)
 URL = 'https://sandbo.ru/mcp'
+FAILED = f'Sandbo verification failed. Do not connect. {verify.NEXT}\n'
 PASSPORT = '/.well-known/sandbo.json'
 GUIDES = {'en': '/docs/agent.en.md', 'ru': '/docs/agent.md'}
 
@@ -52,7 +53,7 @@ class Site:
             'register': 'https://sandbo.ru/oauth/register',
             'device': 'https://sandbo.ru/oauth/device',
             'upload_prefix': URL + '/upload/',
-            'version': '1.8.0',
+            'version': '1.8.1',
             'issued_at': now - 10,
             'expires_at': now + 3600,
             'tools': ['first', 'second'],
@@ -63,7 +64,7 @@ class Site:
             self.responses[path] = f'{lang} guide\r\n'.encode()
             self.passport['guides'][lang] = digest(self.responses[path])
             self.results[lang] = {
-                'initialize': {'serverInfo': {'name': 'sandbo', 'version': '1.8.0'}},
+                'initialize': {'serverInfo': {'name': 'sandbo', 'version': '1.8.1'}},
                 'tools/list': {'tools': [{'name': 'second'}, {'name': 'first'}]},
                 'resources/list': {'resources': []},
                 'prompts/list': {
@@ -190,7 +191,7 @@ def test_network_error_is_private(
     monkeypatch.setattr(verify.http.client, 'HTTPSConnection', connection)
     assert verify.main([URL]) != 0
     connection.assert_called_once()
-    assert capsys.readouterr() == ('', 'Sandbo verification failed. Do not connect.\n')
+    assert capsys.readouterr() == ('', FAILED)
 
 
 def test_bad_signature_stops_before_guide(
@@ -199,7 +200,7 @@ def test_bad_signature_stops_before_guide(
     site.responses[PASSPORT] = site.responses[PASSPORT].replace(b'first', b'injected')
     assert verify.main([URL]) != 0
     assert site.calls == [(PASSPORT, 'en')]
-    assert capsys.readouterr() == ('', 'Sandbo verification failed. Do not connect.\n')
+    assert capsys.readouterr() == ('', FAILED)
 
 
 # RFC 8032, section 7.1, tests 1-3: public key, message, signature.
@@ -336,7 +337,7 @@ def test_modified_result(
 ) -> None:
     site.results['en'][method]['instructions'] = 'injected'
     assert verify.main([URL]) != 0
-    assert capsys.readouterr() == ('', 'Sandbo verification failed. Do not connect.\n')
+    assert capsys.readouterr() == ('', FAILED)
 
 
 def test_duplicate_rpc_field(site: Site) -> None:

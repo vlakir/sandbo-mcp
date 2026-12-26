@@ -1,5 +1,6 @@
 """Exercise the isolated chat client offline, including its output boundary."""
 
+import ast
 import hashlib
 import importlib.util
 import io
@@ -10,12 +11,15 @@ import sqlite3
 import stat
 import subprocess
 import sys
+import tomllib
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, Mock
 from urllib.parse import parse_qs
 
 import pytest
+
+from sandbo_mcp.registry import TOOLS
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('session', ROOT / 'session.py')
@@ -51,6 +55,12 @@ def reply(data: object, status: int = 200) -> tuple[int, bytes]:
     return status, json.dumps(data).encode()
 
 
+def refused(status: int, code: str) -> dict[str, object]:
+    """A refusal of the service: the code always comes with the next step."""
+    steps = session.LOCAL_STEPS | session.PUBLIC_STEPS
+    return {'status': status, 'error': code, 'next': steps[code]}
+
+
 def rpc(**data: object) -> tuple[int, bytes]:
     return reply(
         {
@@ -65,6 +75,11 @@ def rpc(**data: object) -> tuple[int, bytes]:
     )
 
 
+def feed(monkeypatch, value: object) -> None:
+    raw = io.BytesIO(json.dumps(value).encode())
+    monkeypatch.setattr(sys, 'stdin', io.TextIOWrapper(raw))
+
+
 @pytest.fixture
 def wire(tmp_path, monkeypatch):
     tmp_path.chmod(0o700)
@@ -77,7 +92,7 @@ def wire(tmp_path, monkeypatch):
 
 @pytest.fixture
 def cli(wire, monkeypatch, capsys):
-    def invoke(*args, stdin=None, failed=False, encoding='utf-8'):
+    def invoke(*args, stdin=None, failed='', encoding='utf-8'):
         raw = json.dumps(stdin, ensure_ascii=False).encode(encoding)
         monkeypatch.setattr(sys, 'stdin', io.TextIOWrapper(io.BytesIO(raw), 'ascii'))
         code = session.main(list(args))
@@ -85,7 +100,9 @@ def cli(wire, monkeypatch, capsys):
         for secret in (CLIENT, DEVICE, TOKEN, REFRESH, SECRET):
             assert secret not in out + err
         if failed:
-            assert code == 1 and not out and err == 'Sandbo session failed.\n'
+            assert code == 1 and not out and str(session.ROOT) not in err
+            step = session.LOCAL_STEPS[failed]
+            assert json.loads(err) == {'error': failed, 'next': step}
             return None
         assert code == 0 and not err
         return json.loads(out)
@@ -112,7 +129,7 @@ def test_device_flow_and_local_close(tmp_path, cli, wire):
     path = tmp_path / '.session.json'
     assert session.WINDOWS or stat.S_IMODE(path.stat().st_mode) == 0o600
     assert DEVICE in path.read_text()
-    cli('login', failed=True)
+    cli('login', failed='session_exists')
     assert wire.call_count == 2
     assert cli('account') == {'status': 'pending'}
     assert wire.call_count == 3
@@ -170,9 +187,14 @@ def test_account_call_declines_only_explicit_period_and_preserves_session(cli, w
         'arguments': args,
     }
     assert session.load() == state
-    cli('call', 'account', stdin={'decline_renewal': period.upper()}, failed=True)
+    cli(
+        'call',
+        'account',
+        stdin={'decline_renewal': period.upper()},
+        failed='invalid_arguments',
+    )
     session.save({**state, 'refresh_token': REFRESH})
-    cli('call', 'account', stdin=args, failed=True)
+    cli('call', 'account', stdin=args, failed='invalid_arguments')
     assert wire.call_count == 2
 
 
@@ -203,7 +225,7 @@ def test_guest_rotates_once_and_keeps_ticket(cli, wire, capsys):
     session.save({**state, 'expires_at': 0})
     assert session.main(['account']) == 1
     out, err = capsys.readouterr()
-    assert not out and json.loads(err) == {'status': 401, 'error': 'login_required'}
+    assert not out and json.loads(err) == refused(401, 'login_required')
     assert parse_qs(wire.call_args.args[3].decode())['refresh_token'] == [
         rotated['refresh_token']
     ]
@@ -213,7 +235,7 @@ def test_guest_rotates_once_and_keeps_ticket(cli, wire, capsys):
 def test_first_account_interrupted_after_device_exchange(cli, wire, guest):
     session.save({'client_id': CLIENT, 'device_code': DEVICE})
     wire.side_effect = [reply(GUEST_GRANT if guest else GRANT), OSError()]
-    cli('account', failed=True)
+    cli('account', failed='network_error')
     state = session.load()
     assert 'device_code' not in state
     assert ('refresh_token' in state) is guest
@@ -228,14 +250,14 @@ def test_first_account_interrupted_after_device_exchange(cli, wire, guest):
 
 def test_verification_and_browser_address_fail_closed(cli, wire):
     session.verify.verify.side_effect = ValueError(TOKEN)
-    cli('login', failed=True)
+    cli('login', failed='verification_failed')
     wire.assert_not_called()
     session.verify.verify.side_effect = None
     wire.side_effect = [
         reply({'client_id': CLIENT}, 201),
         reply(dict(DEVICE_REPLY, verification_uri='https://example.org/' + SECRET)),
     ]
-    cli('login', failed=True)
+    cli('login', failed='unexpected_response')
     assert not session.load()
     wire.side_effect = [
         reply({'client_id': CLIENT}, 201),
@@ -246,7 +268,7 @@ def test_verification_and_browser_address_fail_closed(cli, wire):
             )
         ),
     ]
-    cli('login', failed=True)
+    cli('login', failed='unexpected_response')
     assert not session.load()
 
 
@@ -270,11 +292,11 @@ def test_upload_exact_snapshot_no_bearer(tmp_path, cli, wire, declared):
     assert sent == (args if declared else {'name': 'sample'})
     archive = tmp_path / 'snapshot.zip'
     archive.write_bytes(ZIP + b'changed')
-    cli('upload', str(archive), failed=True)
+    cli('upload', str(archive), failed='file_changed')
     archive.write_bytes(ZIP)
     link = tmp_path / 'link'
     link.symlink_to(archive)
-    cli('upload', str(link), failed=True)
+    cli('upload', str(link), failed='file_not_found')
     assert wire.call_count == 1
     assert cli('upload', str(archive))['status'] == 'done'
     assert wire.call_args.args == (
@@ -285,7 +307,7 @@ def test_upload_exact_snapshot_no_bearer(tmp_path, cli, wire, declared):
         session.UPLOAD_SECONDS,
     )
     assert SECRET not in (tmp_path / session.STATE).read_text()
-    cli('upload', str(archive), failed=True)
+    cli('upload', str(archive), failed='upload_not_started')
     assert wire.call_count == 2
 
 
@@ -304,7 +326,10 @@ def test_lost_upload_answer_names_the_next_step(tmp_path, cli, wire, capsys, los
     archive.write_bytes(ZIP)
     assert session.main(['upload', str(archive)]) == 1
     error = json.loads(capsys.readouterr().err)
-    assert error == {'status': 504, 'error': 'upload_unknown'}
+    assert error == refused(504, 'upload_unknown')
+    # The ZIP never arrived (`pending`): the same command sends it again.
+    wire.side_effect = [reply({'upload_id': UPLOAD_ID, 'status': 'done'})]
+    assert cli('upload', str(archive))['status'] == 'done'
 
 
 @pytest.mark.parametrize(
@@ -314,7 +339,12 @@ def test_lost_upload_answer_names_the_next_step(tmp_path, cli, wire, capsys, los
 def test_reject_bad_ticket(cli, wire, url):
     session.save({'access_token': TOKEN, 'declarations_enabled': False})
     wire.side_effect = [rpc(upload_url=url, upload_id=UPLOAD_ID)]
-    cli('call', 'start_upload', stdin={'local_sha256': DIGEST}, failed=True)
+    cli(
+        'call',
+        'start_upload',
+        stdin={'local_sha256': DIGEST},
+        failed='unexpected_response',
+    )
     assert 'ticket' not in session.load()
 
 
@@ -329,7 +359,7 @@ def test_reject_redirect_errors_and_reflections(cli, wire):
         rpc(report_id='ok'),
     ]
     for _ in range(5):
-        cli('call', 'report', stdin={}, failed=True)
+        cli('call', 'report', stdin={}, failed='unexpected_response')
     assert cli('call', 'report', stdin={}) == {'report_id': 'ok'}
 
 
@@ -350,7 +380,18 @@ def test_actionable_error_without_remote_message(wire, capsys, code):
     wire.side_effect = [rpc(error=code, message=URL)]
     assert session.main(['account']) == 1
     out, err = capsys.readouterr()
-    assert not out and json.loads(err) == {'status': 200, 'error': code}
+    assert not out and json.loads(err) == refused(200, code)
+
+
+def test_a_long_registration_pause_offers_another_way(wire, capsys):
+    refusal = json.dumps({'error': 'rate_limited'}).encode()
+    wire.side_effect = lambda *_: session.check_status(429, refusal, '3600')
+    assert session.main(['login']) == 1
+    error = json.loads(capsys.readouterr().err)
+    assert error['retry_after'] == 3600
+    assert error['next'].startswith('Wait retry_after seconds')
+    assert 'longer than ten minutes' in error['next']
+    assert 'https://sandbo.ru/cabinet/' in error['next']
 
 
 @pytest.mark.parametrize('status', [409, 429, 503])
@@ -364,7 +405,7 @@ def test_bounded_retry_after_without_response_text(monkeypatch, status):
     response.getheader.return_value = '60' if status != 409 else SECRET
     with pytest.raises(session.ServiceError) as caught:
         session.request('POST', '/mcp', {}, b'{}')
-    expected = {'status': status, 'error': 'request_failed'}
+    expected = refused(status, 'request_failed')
     if status != 409:
         expected['retry_after'] = 60
     assert caught.value.details == expected
@@ -386,7 +427,12 @@ def test_direct_transport_never_follows_redirect(monkeypatch):
 
 def test_no_declaration_fallback(cli, wire):
     session.save({'access_token': TOKEN, 'declarations_enabled': True})
-    cli('call', 'start_upload', stdin={'local_sha256': DIGEST}, failed=True)
+    cli(
+        'call',
+        'start_upload',
+        stdin={'local_sha256': DIGEST},
+        failed='invalid_arguments',
+    )
     wire.assert_not_called()
     wire.side_effect = [
         rpc(upload_url=URL, upload_id=UPLOAD_ID, declaration={'snapshot': '0' * 64}),
@@ -402,7 +448,7 @@ def test_no_declaration_fallback(cli, wire):
             'call',
             'start_upload',
             stdin={'ownership': 'declared-v1', 'sha256': DIGEST},
-            failed=True,
+            failed='unexpected_response',
         )
         assert 'ticket' not in session.load()
 
@@ -414,17 +460,17 @@ def test_private_files_only(tmp_path, cli, wire):
     target.write_text(json.dumps({'access_token': TOKEN}))
     target.chmod(0o600)
     state.symlink_to(target)
-    cli('close', failed=True)
+    cli('close', failed='session_damaged')
     assert state.is_symlink()
     state.unlink()
     os.link(target, state)
-    cli('account', failed=True)
+    cli('account', failed='session_damaged')
     target.unlink()
     state.chmod(0o644)
-    cli('account', failed=True)
+    cli('account', failed='session_damaged')
     state.chmod(0o600)
     tmp_path.chmod(0o755)
-    cli('account', failed=True)
+    cli('account', failed='unsafe_folder')
     wire.assert_not_called()
 
 
@@ -441,23 +487,20 @@ def test_one_command_at_a_time(tmp_path, cli, wire):
     session.save({'access_token': TOKEN})
     with closing(sqlite3.connect(tmp_path / session.LOCK)) as other:
         other.execute('BEGIN EXCLUSIVE')
-        cli('account', failed=True)
-        cli('close', failed=True)
+        cli('account', failed='client_busy')
+        cli('close', failed='client_busy')
         wire.assert_not_called()
     assert cli('close') == {'status': 'closed'}
 
 
-def test_windows_needs_a_folder_inside_the_profile(
-    tmp_path, cli, wire, monkeypatch, capsys
-):
+def test_windows_needs_a_folder_inside_the_profile(tmp_path, cli, wire, monkeypatch):
     # Windows has no owner or mode; the location stands in for them.
     monkeypatch.setattr(session, 'WINDOWS', True)
     for name in ('getuid', 'O_NOFOLLOW', 'O_NONBLOCK'):
         monkeypatch.delattr(os, name, raising=False)
     tmp_path.chmod(0o755)
     monkeypatch.setattr(Path, 'home', lambda: tmp_path / 'other')
-    assert session.main(['close']) == 1
-    assert capsys.readouterr() == ('', 'Move the client into your user profile.\n')
+    cli('close', failed='unsafe_folder')
     monkeypatch.setattr(Path, 'home', lambda: tmp_path.parent)
     session.save({'access_token': TOKEN})
     wire.side_effect = [rpc(report_id='ok')]
@@ -480,6 +523,109 @@ def test_busy_state_file_is_retried_only_on_windows(monkeypatch, windows, busy, 
         assert source.replace.call_count == (21 if windows else 1)
 
 
+def test_every_failure_before_the_network_is_named(tmp_path, cli, wire, capsys):
+    cli('call', 'report', stdin=['not an object'], failed='invalid_arguments')
+    cli('unknown', '/private/place', failed='invalid_arguments')
+    for command in (['account'], ['upload', 'x.zip']):
+        assert session.main(command) == 1
+        error = json.loads(capsys.readouterr().err)
+        assert error == refused(401, 'login_required')
+    session.save({'client_id': CLIENT, 'device_code': DEVICE})
+    cli('call', 'report', stdin={}, failed='login_pending')
+    session.save({'access_token': TOKEN})
+    archive = tmp_path / 'snapshot.zip'
+    archive.write_bytes(ZIP)
+    cli('upload', str(archive), failed='upload_not_started')
+    pending = {'secret': SECRET, 'upload_id': UPLOAD_ID, 'sha256': DIGEST}
+    pending |= {'limit': len(ZIP) - 1, 'expires': session.time.time() + 60}
+    session.save({'access_token': TOKEN, 'ticket': pending})
+    cli('upload', str(archive), failed='file_too_large')
+    cli('upload', str(tmp_path / 'missing.zip'), failed='file_not_found')
+    cli('upload', str(tmp_path), failed='file_not_found')
+    wire.assert_not_called()
+
+
+def test_failures_around_a_request_are_named(cli, wire, monkeypatch, capsys):
+    session.save({'access_token': TOKEN})
+    wire.side_effect = OSError('/private/place')
+    cli('call', 'report', stdin={}, failed='network_error')
+    wire.side_effect = KeyboardInterrupt
+    cli('call', 'report', stdin={}, failed='interrupted')
+    # An ended access has an unknown or an empty body: the status is enough.
+    wire.side_effect = lambda *_: session.check_status(401, b'{}')
+    assert session.main(['account']) == 1
+    assert json.loads(capsys.readouterr().err)['error'] == 'login_required'
+    monkeypatch.setattr(session, 'replace', Mock(side_effect=OSError('/private/place')))
+    wire.side_effect = [rpc(mode='account', declarations_enabled=True)]
+    cli('account', failed='storage_failed')
+
+
+def test_every_error_of_the_tools_is_public():
+    codes = {code for tool in TOOLS for code in tool['errors']}
+    assert codes <= session.PUBLIC_ERRORS
+
+
+def pythons(version: str) -> str | None:
+    if found := shutil.which('python' + version):
+        return found
+    if uv := shutil.which('uv'):
+        command = [uv, 'python', 'find', '--no-project', '--offline', version]
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        return result.stdout.strip() or None
+    return None
+
+
+def start(python: str, folder: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+    folder.chmod(0o700)
+    for name in ('verify.py', 'session.py', 'sandbo.pub'):
+        shutil.copy(ROOT / name, folder)
+    return subprocess.run(
+        [python, '-I', *args], cwd=folder, capture_output=True, timeout=30, check=False
+    )
+
+
+@pytest.mark.parametrize('name', ['session.py', 'verify.py'])
+def test_any_python_since_3_6_reads_the_client(name):
+    # The service needs 3.14, these two files run on the owner's machine.
+    source = (ROOT / name).read_text(encoding='utf-8')
+    tree = ast.parse(source, feature_version=(3, 7))
+    # 3.6 has the same syntax but stops at an unknown __future__ feature.
+    for node in ast.walk(tree):
+        assert not (isinstance(node, ast.ImportFrom) and node.module == '__future__')
+    config = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
+    assert config['tool']['ruff']['per-file-target-version'][name] == 'py310'
+
+
+@pytest.mark.parametrize('version', ['3.11', '3.12', '3.13', '3.14'])
+def test_the_client_starts_on_every_supported_python(tmp_path, version):
+    python = pythons(version)
+    if python is None:
+        pytest.skip(f'no Python {version} here')
+    for args, code in ((['close'], 0), (['upload', 'x'], 1)):
+        result = start(python, tmp_path, 'session.py', *args)
+        assert result.returncode == code, result.stderr
+        json.loads(result.stderr if code else result.stdout)
+    result = start(python, tmp_path, 'verify.py', 'https://example.org/mcp')
+    assert result.stderr.startswith(b'Sandbo verification failed. Do not connect. Next')
+
+
+@pytest.mark.parametrize('version', ['3.6', '3.7', '3.8', '3.9', '3.10'])
+def test_an_old_python_gets_a_way_out(tmp_path, version):
+    python = pythons(version)
+    if python is None:
+        pytest.skip(f'no Python {version} here')
+    result = start(python, tmp_path, 'session.py', 'login')
+    assert result.returncode == 1 and not result.stdout
+    error = json.loads(result.stderr)
+    assert error['error'] == 'python_too_old'
+    assert 'https://sandbo.ru/mcp' in error['next']
+    result = start(python, tmp_path, 'verify.py', 'https://sandbo.ru/mcp')
+    assert result.returncode == 1
+    assert (
+        b'https://sandbo.ru/cabinet/' in result.stderr and b'Error' not in result.stderr
+    )
+
+
 def test_isolated_entry_point(tmp_path):
     tmp_path.chmod(0o700)
     for name in ('verify.py', 'session.py', 'sandbo.pub'):
@@ -493,3 +639,76 @@ def test_isolated_entry_point(tmp_path):
     )
     assert json.loads(result.stdout) == {'status': 'closed'}
     assert not result.stderr and not (tmp_path / '__pycache__').exists()
+
+
+@pytest.mark.parametrize('label', ['Код причины', 'Reason code'])
+def test_a_refused_zip_names_the_reason_in_our_own_words(
+    wire, monkeypatch, capsys, label
+):
+    session.save({'access_token': TOKEN})
+    for code, (cause, advice) in session.ZIP_REASONS.items():
+        message = f'{URL} {TOKEN} foreign text. {label}: {code}.'
+        wire.side_effect = [
+            rpc(status='failed', error='upload_invalid', message=message)
+        ]
+        capsys.readouterr()
+        feed(monkeypatch, {'upload_id': UPLOAD_ID})
+        assert session.main(['call', 'upload_status']) == 1
+        error = json.loads(capsys.readouterr().err)
+        assert error == {
+            'status': 200,
+            'error': 'upload_invalid',
+            'reason': code,
+            'message': cause,
+            'next': advice,
+        }
+
+
+@pytest.mark.parametrize(
+    'message',
+    [None, 7, 'text', 'Код причины: brand_new.', f'Reason code: {TOKEN}.', URL],
+)
+def test_an_unknown_reason_is_honest_and_does_not_loop(
+    wire, monkeypatch, capsys, message
+):
+    session.save({'access_token': TOKEN})
+    wire.side_effect = [rpc(status='failed', error='upload_invalid', message=message)]
+    feed(monkeypatch, {'upload_id': UPLOAD_ID})
+    assert session.main(['call', 'upload_status']) == 1
+    error = json.loads(capsys.readouterr().err)
+    assert error.keys() == {'status', 'error', 'next'}
+    assert error['next'] == session.STATUS_STEPS['upload_invalid']
+    assert 'did not name a reason' in error['next']
+    assert 'https://sandbo.ru/cabinet/' in error['next']
+
+
+def test_upload_status_never_sends_back_to_itself(wire, monkeypatch, capsys):
+    session.save({'access_token': TOKEN})
+    (registered,) = [tool for tool in TOOLS if tool['name'] == 'upload_status']
+    replies = [
+        *(rpc(error=code, message='x') for code in registered['errors']),
+        reply({}, 500),
+        reply({'odd': 1}),
+        OSError(),
+    ]
+    for answer in replies:
+        wire.side_effect = [answer]
+        feed(monkeypatch, {'upload_id': UPLOAD_ID})
+        assert session.main(['call', 'upload_status']) == 1
+        step = json.loads(capsys.readouterr().err)['next']
+        assert 'upload_status' not in step and len(step) > 40
+    for code in ('busy', 'rate_limited', 'login_required', 'service_unavailable'):
+        wire.side_effect = lambda *_, code=code: session.check_status(
+            429, json.dumps({'error': code}).encode(), '60'
+        )
+        feed(monkeypatch, {'upload_id': UPLOAD_ID})
+        assert session.main(['call', 'upload_status']) == 1
+        assert 'upload_status' not in json.loads(capsys.readouterr().err)['next']
+
+
+def test_a_body_refused_for_its_size_is_named():
+    error = session.ServiceError(413, {})
+    assert (error.details['error'], error.details['reason']) == (
+        'upload_invalid',
+        'too_large',
+    )

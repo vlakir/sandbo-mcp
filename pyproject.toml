@@ -1,6 +1,6 @@
 [project]
 name = "sandbo-mcp"
-version = "1.8.0"
+version = "1.8.1"
 description = "Stateless Streamable HTTP MCP endpoint for Sandbo"
 readme = "README.md"
 license = "Apache-2.0"
@@ -21,6 +21,14 @@ dev = ["pytest>=8", "ruff", "mypy", "types-jsonschema"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+# These two run on the owner's machine without this project, on Python 3.11+, and
+# must stay readable for 3.6 to say so: a test parses them as an old version. The
+# formatter keeps old syntax; below 3.10 Ruff would demand __future__ annotations,
+# which 3.6 can't read.
+[tool.ruff.per-file-target-version]
+"session.py" = "py310"
+"verify.py" = "py310"
 
 [tool.ruff.format]
 quote-style = "single"
