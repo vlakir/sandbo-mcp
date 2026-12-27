@@ -2,6 +2,17 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.8.2 — 2026-12-27
+
+- The guides and the hints say what a ZIP carries: the whole project by the list of
+  Git, with nested repositories, dot files and new files. Every key, `.env`, dump
+  and file with real personal data is named to the owner and left out unless the
+  owner asks for it.
+- `start_upload` asks the agent to tell the owner the number of files, the size and
+  what is left out of the ZIP it has built, and to wait for a yes. Before, a yes to
+  a plan could pass for it.
+- Sandbo checks any software project, not only web applications, and all of it.
+
 ## 1.8.1 — 2026-12-27
 
 - The guides put a permanent MCP connection first, the temporary client second.

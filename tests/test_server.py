@@ -263,7 +263,7 @@ def test_guest_upload(fake):
 def test_one_local_renewal_question_with_or_without_quota(fake, lang, plan, remaining):
     headers = {**AUTH, 'Accept-Language': lang}
     init = fake.send(rpc('initialize'), headers).json()['result']
-    assert init['serverInfo']['version'] == '1.8.1'
+    assert init['serverInfo']['version'] == '1.8.2'
     assert 'renewal_prompt' in init['instructions']
     prompt = RENEWAL
     if plan == 'Free':
