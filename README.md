@@ -24,9 +24,12 @@ all plans. The agent must not attach the conversation.
 
 `start_upload` asks for a single-use address. It **doesn't send the ZIP**.
 If you approve the upload, the client sends the archive directly to Sandbo's
-upload service. Ask to see the file list first. Leave out keys, `.env`, Git
-history, dumps and real user data. Checking a project doesn't grant permission
-to edit it.
+upload service. Ask to see the file list first. The agent takes the whole
+project by the list of Git: nested repositories, dot files and new files too,
+without the history and ignored files. It names every key, `.env`, dump and file
+with real personal data and leaves them out unless you ask. A key in Git is
+a problem in itself: replace it. Before the upload it tells you the number of files,
+the size and what is left out of the ZIP it has built, and waits for your yes. Checking a project doesn't grant permission to edit it.
 
 Sandbo doesn't keep the code. It reads the archive in memory and erases it
 right after the check, or when the service restarts after a failure. The

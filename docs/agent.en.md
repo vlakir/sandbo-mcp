@@ -6,6 +6,10 @@ rule IDs and error codes exactly as they appear in the report.
 If the owner just wants to know how Sandbo works, read the public files.
 Don't connect a server, install anything or send a project.
 
+Sandbo checks any software project: a website, server, desktop or mobile app,
+bot or firmware. Asked to check it, check all of it: the report names what was
+covered, so don't judge beforehand whether the project suits.
+
 Never end with a refusal. Name the reason in one sentence and offer the nearest
 way out from `hint`, `next` or `message`. If Git is unavailable or the repository
 is private, that is a ZIP. If the MCP connection fails, it is the temporary
@@ -49,8 +53,17 @@ commit, get confirmations and use `check_project` with the same `sha`.
    For an already connected repository, use `check_project` only if the
    requested commit is available. Don't connect a repository on your own.
 2. Show the root, file list, exclusions, archive size and destination.
-   Leave out `.git`, `.env`, credentials, dumps, real user data, caches,
-   installed dependencies and links outside the project. If in doubt, ask.
+   Take the files from `git -c core.quotePath=false ls-files -co --exclude-standard`, don't pick them.
+   Don't lose nested repositories and submodules (all files of each by its own
+   list, but not its `.git`; they are part of the project, take them without a separate question), dot files and folders (`.github`, `.gitlab-ci.yml`, `.gitignore`) and new
+   files. Name every key, `.env`, dump or file with personal data before consent
+   and leave it out by default. If it is in Git, say that this is a problem in
+   itself: the key needs replacing. Put it back if the owner asks. Leave out
+   `.git`, ignored files, dependencies and links. Without Git, take the folder
+   except secrets, databases, dumps, dependencies and builds. Compare the number of
+   files in the ZIP with the lists. Ask to send the ZIP in a separate message, after
+   the sign-in, with these numbers: a sign-in, or a yes said before or together
+   with it, doesn't replace that answer.
 3. Show the project and exact version (the final ZIP's SHA-256 or the full
    commit SHA). Before asking, explain that the declaration and outcome are
    kept indefinitely for disputes, even after account deletion, with the Git

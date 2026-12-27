@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sandbo_mcp.exits import offer
 from sandbo_mcp.prompts import (
+    consent,
     fix_prompt,
     free_repeat,
     limit_offer,
@@ -156,7 +157,10 @@ def _upload(data: dict[str, object], name: str, mode: str) -> None:
             'upload_status и прочитай report и findings. Рабочая квота не тратится.',
         )
     # Older clients look up these strings. A shell comment cannot upload a file.
-    data['upload_command' if training else 'curl'] = '# ' + upload_guidance()
+    if training:
+        data['upload_command'] = '# ' + upload_guidance()
+    else:
+        data['curl'] = f'# {consent()} {upload_guidance()}'
 
 
 def _empty(value: object) -> bool:
