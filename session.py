@@ -584,7 +584,7 @@ def ticket(data: Object, digest: str) -> Object:
     require(data.get('method', 'POST') == 'POST')
     require(re.fullmatch('[0-9a-f]{32}', data['upload_id']) is not None)
     require(re.fullmatch('[0-9a-f]{64}', digest) is not None)
-    # `max_bytes` stays small for clients before 1.8.0.
+    # A service before 1.8.0 names the size only in `max_bytes`.
     limit = data.get('upload_limit_bytes', data.get('max_bytes', MAX_ZIP))
     ttl = data.get('expires_in', 900)
     require(type(limit) is int and 0 < limit <= MAX_ZIP)
