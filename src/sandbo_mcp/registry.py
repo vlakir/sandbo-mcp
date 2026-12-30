@@ -13,12 +13,12 @@ ENGLISH = {
     'start_upload': (
         'Get a single-use URL for a ZIP upload (POST, 50 MiB, up to 15 minutes). '
         'Use project_id for a new snapshot of an existing ZIP project, or name for '
-        'a new archive. Keep the URL private. Requesting a URL does not '
+        'a new archive; a guest sends the name with project_id too. Keep the URL private. Requesting a URL does not '
         'spend a check. Always get separate consent to share code. Check '
         'account.declarations_enabled: if false or training, omit ownership and '
         'sha256. If true for a non-training ZIP, only after an explicit yes for '
         'this version send ownership=declared-v1 with the final ZIP’s sha256. '
-        'Save the declaration with the report. On refusal never retry without '
+        'On refusal never retry without '
         'a declaration. A big archive is checked for several minutes: give the '
         'upload command up to 8 minutes. If it is cut off or says upload_unknown, '
         'wait two minutes and call upload_status.'
@@ -42,16 +42,25 @@ ENGLISH = {
     ),
     'reports': 'List report IDs, dates, status and whether each check found anything.',
     'report': (
-        'Read a report by report_id: verdict, coverage, counts by severity, date '
+        'Read a report by report_id: verdict, coverage, counts by part (parts: fix — '
+        'to repair, check — to look at in the code, law — questions of Russian '
+        'requirements) and by severity, date '
         'and rule versions. For guests, report_url opens the full browser report '
         'in the browser used to approve access. No source code or secret values. '
         'disabled lists checks switched off for this report (critical first), '
-        'applied_count counts the rules applied, newer lists rules added after it.'
+        'applied_count counts the rules applied, newer lists rules added after it. '
+        'include=receipt adds the whole signed guest receipt: only if the owner '
+        'wants to save it.'
     ),
     'findings': (
-        'Read findings by report_id, optionally filtered by severity. Includes '
+        'Read findings by report_id, optionally filtered by part (fix, check, law) or '
+        'severity. part=note is general advice, in no count. Look at every part=check place in the code yourself, as hint says. '
+        'Includes '
         'finding_id, rule, path, line, title, source and suggested action. Revoked '
-        'keys are marked revoked and have no suggested action.'
+        'keys are marked revoked and have no suggested action. A vulnerable '
+        'dependency has package, version, fixed_version (null: no version closes '
+        'every advisory), advisories_count and up to three main advisories; '
+        'include=advisories lists them all.'
     ),
     'fix_prompt': (
         'Prepare a prompt for one finding by finding_id or for up to 20 red findings '
@@ -137,12 +146,12 @@ TOOLS: list[dict[str, object]] = [
         'description': 'Выдать одноразовый адрес для загрузки ZIP-архива проекта (POST '
         '/mcp/upload/<секрет>, 50 МиБ, до 15 минут). Не раскрывай адрес. '
         'project_id — догрузка версии в существующий ZIP-проект; name — имя '
-        'нового архива. Квота только предпроверяется, списывается за '
-        'состоявшуюся проверку. Всегда отдельно получи согласие на передачу кода. '
+        'нового архива, гость передаёт его и вместе с project_id. Квота только '
+        'предпроверяется, списывается за состоявшуюся проверку. Всегда отдельно получи согласие на передачу кода. '
         'Проверь account.declarations_enabled: при false или для тренировки '
         'пропусти ownership и sha256. При true для рабочего ZIP после явного «да» '
         'для этой версии передай ownership=declared-v1 вместе с sha256 готового ZIP. '
-        'Сохрани declaration вместе с отчётом. После отказа не повторяй запрос '
+        'После отказа не повторяй запрос '
         'без заявления. Большой архив проверяется несколько минут: дай команде '
         'загрузки до 8 минут. Если она оборвалась или вернула upload_unknown, '
         'подожди две минуты и вызови upload_status.',
@@ -243,11 +252,14 @@ TOOLS: list[dict[str, object]] = [
     {
         'name': 'report',
         'description': 'Отчёт по report_id: вердикт, состояния разделов, счётчики по '
-        'серьёзности, дата, версии правил; без кода и значений секретов. '
+        'частям (parts: fix — «Исправить», check — «Проверить», law — вопросы по '
+        'требованиям) и серьёзности, дата, версии правил; без кода и значений '
+        'секретов. '
         'disabled — проверки, отключённые для этого отчёта (критичные первыми), '
         'applied_count — число применённых правил, newer — правила, появившиеся '
-        'после отчёта.',
-        'arguments': ['report_id'],
+        'после отчёта. include=receipt — подписанная гостевая квитанция целиком, '
+        'только если владелец хочет её сохранить.',
+        'arguments': ['report_id', 'include'],
         'errors': [
             'invalid_arguments',
             'service_unavailable',
@@ -256,24 +268,33 @@ TOOLS: list[dict[str, object]] = [
         ],
         'schema': {
             'type': 'object',
-            'properties': {'report_id': {'type': 'string'}},
+            'properties': {
+                'report_id': {'type': 'string'},
+                'include': {'type': 'string', 'enum': ['receipt']},
+            },
             'required': ['report_id'],
             'additionalProperties': False,
         },
     },
     {
         'name': 'findings',
-        'description': 'Находки отчёта: стабильный finding_id, правило, серьёзность, '
-        'путь и '
+        'description': 'Находки отчёта: стабильный finding_id, правило, часть отчёта '
+        '(part: fix, check, law; note — общий совет вне счёта; фильтр part), '
+        'серьёзность, путь и '
         'строка, заголовок, что сделать, источник. Отозванный владельцем ключ '
-        'приходит с revoked: true без «что сделать» и промпта.',
-        'arguments': ['report_id', 'severity'],
+        'приходит с revoked: true без «что сделать» и промпта. У уязвимой зависимости '
+        'есть package, version, fixed_version (null — версии, закрывающей все '
+        'бюллетени, нет), advisories_count и до трёх главных бюллетеней; полный '
+        'список — include=advisories.',
+        'arguments': ['report_id', 'part', 'severity', 'include'],
         'errors': ['invalid_arguments', 'service_unavailable', 'not_found'],
         'schema': {
             'type': 'object',
             'properties': {
                 'report_id': {'type': 'string'},
+                'part': {'type': 'string', 'enum': ['fix', 'check', 'law']},
                 'severity': {'type': 'string', 'enum': ['red', 'yellow', 'question']},
+                'include': {'type': 'string', 'enum': ['advisories']},
             },
             'required': ['report_id'],
             'additionalProperties': False,

@@ -2,6 +2,39 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.8.3 — 2026-12-30
+
+- A report has two parts: what to repair (`fix`) and what to look at (`check`), where a
+  rule is often wrong. `report`, `check_project` and `recheck` count them in `parts`,
+  `findings` says `part` of each finding and filters by it. The hint tells the agent how
+  to look at such a place in the owner's code: what confirms it, what rejects it, and
+  that a hole is a hole even in a “demo”.
+- General advice (`part: note`) is in no count.
+- `findings` marks what the owner accepted with `accepted`.
+- What stays out of a ZIP is said exactly: exports and databases with data about
+  people: customers, users, employees, patients, students and others. Names and emails of authors in manifests, licences,
+  `CODEOWNERS` and docs are ordinary code. An agent read "real personal data"
+  literally and left out `pyproject.toml` and two licence texts.
+- A dependency manifest is never left out: a secret in it is named to the owner.
+- The hints carry the whole upload command. The one-time address may appear in a
+  tool result and in the input of the command, not in messages or files. Agents
+  took the ban on logs for a ban on both and wrote a relay program. The command
+  goes before the details: Claude Code cut the hint in the middle of it.
+- The hints warn that a code sandbox stops a request after 30 seconds.
+- An agent that names only some findings says how many are left.
+- `report` no longer repeats itself: the signed receipt comes only with
+  `include="receipt"`, sections leave out rule versions and advisories given beside
+  them. A report with twelve vulnerable packages took 47 KB.
+- A vulnerable dependency has `package`, `version`, `fixed_version`,
+  `advisories_count`, up to three main `advisories` and `partial_fix`: the best version
+  when none closes them all, checked against the database, with the number it
+  closes, the number that stays and the number of new ones. The whole list: `findings` with
+  `include="advisories"`. The finding no longer asks which release is not affected
+  when the version is named; when nobody knows it, it says so.
+- A ZIP is called by the name given to `start_upload`, not `zip:` and an ID.
+- The hints ask to warn that building a big ZIP takes a minute or two and to delete
+  the file list and the copy of the declaration together with the ZIP.
+
 ## 1.8.2 — 2026-12-27
 
 - The guides and the hints say what a ZIP carries: the whole project by the list of

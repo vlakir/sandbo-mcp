@@ -11,8 +11,11 @@ from sandbo_mcp.prompts import (
     fix_prompt,
     free_repeat,
     limit_offer,
+    look,
+    nothing_found,
     renewal_offer,
     report_gap,
+    sift,
     text,
     upload_guidance,
 )
@@ -22,7 +25,8 @@ if TYPE_CHECKING:
 
 _RULES = ' disabled applied_count newer'
 _CHECK = (
-    'report_id report_url project_id time status cached charged found sections' + _RULES
+    'report_id report_url project_id time status cached charged found parts sections'
+    + _RULES
 )
 _CONNECTION = 'connected verified status repo platform project_id link marker'
 _FIELDS = {
@@ -36,7 +40,7 @@ _FIELDS = {
     'upload_id upload_url expected_findings info message',
     'projects': 'projects',
     'reports': 'project reports',
-    'report': 'report_id project time sha status found verdict counts sections rules '
+    'report': 'report_id project time sha status found verdict counts parts sections rules '
     'report_url' + _RULES,
     'findings': 'report_id count findings sections' + _RULES,
     'fix_prompt': 'report_id findings sections',
@@ -61,7 +65,8 @@ _SUMMARY = 'report_id time status found'
 _BUDGET = 'used limit remaining'
 _FINDING = (
     'finding_id source rule severity path line title action revoked suspected '
-    'level package version'
+    'level package version fixed_version partial_fix advisories advisories_count '
+    'places places_total routes routes_total part accepted'
 )
 _COMPARISON = (
     'report_id sha rules coverage code_files input privacy_files checks manifests '
@@ -90,10 +95,14 @@ _NESTED = {
     'fixed_findings': _FINDING,
     'verdict': 'red yellow question revoked',
     'counts': 'red yellow question ' + _CATEGORIES,
+    'parts': 'fix check law',
     'rules': 'code privacy prompts osv_layout registry_synced_at',
     'sections': _SECTIONS,
     'receipt': 'terms consented_at expires_at project_id checks_allowed scope '
     'snapshot report_id checked_at status rules sections verdict findings signature declaration',
+    'partial_fix': 'version closes remaining new',
+    'places': 'path line',
+    'routes': 'route path line kind',
     'declaration': 'operation ownership received_at snapshot repo_name',
     'signature': 'version algorithm kid value',
     'disabled': 'rule title critical reason author at',
@@ -129,6 +138,11 @@ def _check_nested(key: str, value: object) -> None:
             _check_nested(field, child)
 
 
+def _comment(advice: str) -> str:
+    """Advice in a field that looks like a command: running it does nothing."""
+    return '# ' + advice.replace('\n', '\n# ')
+
+
 def _upload(data: dict[str, object], name: str, mode: str) -> None:
     url = data.get('upload_url')
     if (
@@ -158,9 +172,9 @@ def _upload(data: dict[str, object], name: str, mode: str) -> None:
         )
     # Older clients look up these strings. A shell comment cannot upload a file.
     if training:
-        data['upload_command'] = '# ' + upload_guidance()
+        data['upload_command'] = _comment(upload_guidance())
     else:
-        data['curl'] = f'# {consent()} {upload_guidance()}'
+        data['curl'] = _comment(f'{consent()} {upload_guidance()}')
 
 
 def _empty(value: object) -> bool:
@@ -238,7 +252,39 @@ def _budget_hint(data: dict[str, object], mode: str) -> None:
         data['hint'] = ', '.join(limits) + ': ' + limit_offer(guest=False)
 
 
-def _rules_hint(name: str, data: dict[str, object], *, guest: bool) -> None:
+def _nothing(name: str, data: dict[str, object]) -> bool:
+    """The whole report has no finding of any level; general advice is none."""
+    if name == 'findings':
+        rows = data.get('findings')
+        return data.get('count') == 0 or (
+            isinstance(rows, list)
+            and all(isinstance(r, dict) and r.get('part') == 'note' for r in rows)
+        )
+    counts = data.get('parts', data.get('counts'))
+    return name == 'report' and isinstance(counts, dict) and not any(counts.values())
+
+
+def _unsure(name: str, data: dict[str, object]) -> str:
+    """
+    The part «Проверить»: with its places the whole errand, with its count
+    where to take them. A report with places to look at never reads as a clean one.
+    """
+    rows = data.get('findings')
+    if name == 'findings' and isinstance(rows, list):
+        found = any(isinstance(r, dict) and r.get('part') == 'check' for r in rows)
+        return sift() if found else ''
+    counts = data.get('parts')
+    if not isinstance(counts, dict):
+        return ''
+    if any(type(n) is not int or n < 0 for n in counts.values()):
+        raise ValueError
+    count = counts.get('check', 0)
+    return look(count, fix=counts.get('fix', 0)) if count else ''
+
+
+def _rules_hint(
+    name: str, data: dict[str, object], *, guest: bool, whole: bool
+) -> None:
     """A local reminder to name switched-off checks and newer rules."""
     if name == 'check_settings':
         if data.get('changes'):
@@ -287,6 +333,10 @@ def _rules_hint(name: str, data: dict[str, object], *, guest: bool) -> None:
             )
     if isinstance(code, dict) and code.get('status') == 'no_sources':
         parts.append(offer('no_sources'))
+    elif whole and _nothing(name, data):
+        parts.append(nothing_found())
+    if unsure := _unsure(name, data):
+        parts.append(unsure)
     if parts:
         data['hint'] = ' '.join(parts)
 
@@ -356,7 +406,12 @@ def render(
                 'start_upload.',
             )
         )
-    _rules_hint(name, data, guest=access.mode == 'guest')
+    _rules_hint(
+        name,
+        data,
+        guest=access.mode == 'guest',
+        whole=not (arguments.get('severity') or arguments.get('part')),
+    )
     if name == 'account' and access.mode == 'guest':
         tools = data.get('tools')
         if (

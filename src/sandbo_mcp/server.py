@@ -75,7 +75,7 @@ def _public() -> dict[str, dict[str, object]]:
                 'prompts': {'listChanged': False},
                 'resources': {'subscribe': False, 'listChanged': False},
             },
-            'serverInfo': {'name': 'sandbo', 'version': '1.8.2'},
+            'serverInfo': {'name': 'sandbo', 'version': '1.8.3'},
             'instructions': prompts.instructions(),
         },
         'ping': {},

@@ -236,9 +236,9 @@ def test_account_upload_legacy_fields_are_not_commands(fake, lang, memory, redir
         assert data.pop('upload_url') == URL
         assert URL not in json.dumps(data)
         note = data[field]
-        assert note.startswith('# ') and len(note.splitlines()) == 1
+        assert all(line.startswith('# ') for line in note.splitlines())
         assert memory in note and redirects in note
-        assert 'curl -q -K -' in note and 'application/zip' in note
+        assert 'exec curl -q -sS -K -' in note and 'application/zip' in note
     assert 'upload_command' not in training['message']
 
 
@@ -263,7 +263,7 @@ def test_guest_upload(fake):
 def test_one_local_renewal_question_with_or_without_quota(fake, lang, plan, remaining):
     headers = {**AUTH, 'Accept-Language': lang}
     init = fake.send(rpc('initialize'), headers).json()['result']
-    assert init['serverInfo']['version'] == '1.8.2'
+    assert init['serverInfo']['version'] == '1.8.3'
     assert 'renewal_prompt' in init['instructions']
     prompt = RENEWAL
     if plan == 'Free':
