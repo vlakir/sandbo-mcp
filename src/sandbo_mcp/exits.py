@@ -94,6 +94,25 @@ _ARGUMENTS = (
         'знает лишь он.'
     ),
 )
+# An agent whose call was refused told the owner the mark was there.
+_NOT_MARKED = (
+    'Not marked: this call saved nothing. Do not tell the owner that you marked it. ',
+    'Не отмечено: этот вызов ничего не сохранил. Не говори владельцу, что отметил. ',
+)
+_VERDICTS = (
+    (
+        'Send report_id and verdicts, a list of 1 to 50 objects with '
+        'exactly two fields: {"finding_id": "…", "verdict": "confirmed"}, "rejected" or "unclear". '
+        'Take finding_id from findings with part="check". There is no field for the '
+        'reason: tell it to the owner in the chat.'
+    ),
+    (
+        'Передай report_id и verdicts — список от 1 до 50 объектов '
+        'ровно с двумя полями: {"finding_id": "…", "verdict": "confirmed"}, '
+        '"rejected" или "unclear". finding_id бери из findings с part="check". Поля для причины нет: '
+        'скажи её владельцу в чате.'
+    ),
+)
 _REQUEST = (
     (
         'Correct the request yourself: one JSON-RPC object, Content-Type: '
@@ -252,6 +271,16 @@ OFFERS: dict[str, tuple[str, str]] = {
             'затем снова вызови start_upload.'
         ),
     ),
+    'too_many_verdicts': (
+        (
+            'The earlier marks stay. Tell the owner the rest of '
+            'your conclusions in the chat, the important first.'
+        ),
+        (
+            'Прежние отметки остались. Остальные выводы расскажи '
+            'владельцу в чате, начиная с важных.'
+        ),
+    ),
     'training_disabled': _PRACTICE,
     'training_limit': _PRACTICE,
     'training_locked': (
@@ -295,6 +324,19 @@ OFFERS: dict[str, tuple[str, str]] = {
             'состав: для новой версии нужны новые согласия.'
         ),
     ),
+    'verdict_not_allowed': (
+        (
+            'Only findings with part="check" take a mark: repeat without the others and '
+            'do not say you marked them. If you disagree with a finding of another part, '
+            'tell the owner why: only the owner can accept it, in the report in the '
+            'cabinet.'
+        ),
+        (
+            'Отметить можно только находки с part="check": повтори без остальных и не '
+            'говори, что отметил их. Не согласен с находкой другой части — объясни '
+            'владельцу почему: принять её может только он, в отчёте в кабинете.'
+        ),
+    ),
 }
 _GIT = frozenset({'service_unavailable', 'repo_not_verified'})
 
@@ -303,7 +345,11 @@ def offer(code: object, tool: str = '', *, guest: bool = False) -> str:
     """The next step for one code; an unknown code still gets a way out."""
     if guest and code == 'quota_exhausted':
         return limit_offer(guest=True)
+    if tool == 'finding_verdicts' and code == 'invalid_arguments':
+        return text(*_NOT_MARKED) + text(*_VERDICTS)
     hint = text(*OFFERS.get(str(code), _GENERAL))
+    if tool == 'finding_verdicts':
+        hint = text(*_NOT_MARKED) + hint
     if tool == 'check_project' and code in _GIT:
         hint += ' ' + text(*_ZIP_INSTEAD)
     return hint

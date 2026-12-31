@@ -20,6 +20,7 @@ GUEST_TOOLS = frozenset(
         'report',
         'findings',
         'compare_reports',
+        'finding_verdicts',
     }
 )
 NAMES = frozenset(str(item['name']) for item in TOOLS)

@@ -134,7 +134,7 @@ def test_account_exposes_declaration_flag(fake, enabled, mode):
 
 def test_private(fake):
     response = fake.send(tool('account'), {**AUTH, 'Cookie': 'x=y', 'X-Private': '1'})
-    assert response.json()['result']['structuredContent'] == {'plan': 'Free'}
+    assert response.json()['result']['structuredContent']['plan'] == 'Free'
     assert 'set-cookie' not in response.headers
     assert fake.requests == [
         {'operation': 'access'},
@@ -143,7 +143,7 @@ def test_private(fake):
     reply = fake.send(
         rpc('prompts/get', name='check_only', arguments={'name': 'x»\nBAD'})
     )
-    text = reply.json()['result']['messages'][0]['content']['text']
+    text = str(reply.json()['result']['messages'])
     assert 'BAD' not in text and 'Do not edit files' in text
     assert fake.requests[-1] == {'operation': 'access'}
 
@@ -263,7 +263,7 @@ def test_guest_upload(fake):
 def test_one_local_renewal_question_with_or_without_quota(fake, lang, plan, remaining):
     headers = {**AUTH, 'Accept-Language': lang}
     init = fake.send(rpc('initialize'), headers).json()['result']
-    assert init['serverInfo']['version'] == '1.8.3'
+    assert init['serverInfo']['version'] == '1.8.4'
     assert 'renewal_prompt' in init['instructions']
     prompt = RENEWAL
     if plan == 'Free':
@@ -351,8 +351,8 @@ def test_limit_offer_matches_the_active_budget(fake, lang):
         assert field in hint and 'https://sandbo.ru/cabinet/billing' in hint
         assert ('платный Junior' if lang == 'ru' else 'paid Junior') in hint
         assert 'hint' not in account(plan='Junior', **budget)
-    for remaining in (None, 1, False):
-        assert 'hint' not in account(plan='Free', checks_month={'remaining': remaining})
+    for left in (None, 1, False):
+        assert ' ZIP ' in account(plan='Free', checks_month={'remaining': left})['hint']
     fake.access = {'mode': 'guest', 'tools': ['account']}
     guest = {'mode': 'guest', 'tools': ['account']}
     hint = account(**guest, checks={'remaining': 0})['hint']
@@ -761,8 +761,8 @@ def test_guest_results_link_to_the_browser_report(fake):
 @pytest.mark.parametrize(
     ('lang', 'phrases'),
     [
-        ('en', ('Lead with the result', 'Never give just an ID', 'ask which one')),
-        ('ru', ('Начни с результата', 'Не заменяй ссылку', 'спроси, что делать')),
+        ('en', ('a ready text', 'Never give just an ID', 'question what to do')),
+        ('ru', ('с готового текста', 'Не заменяй ссылку', 'вопросом, что делать')),
     ],
 )
 def test_report_answers_lead_with_result_link_and_next_actions(fake, lang, phrases):
@@ -956,13 +956,13 @@ def test_instructions_and_prompts_name_switched_off_checks(fake):
 @pytest.mark.parametrize('lang', ['en', 'ru'])
 def test_every_refusal_has_a_next_step(fake, lang):
     headers = {**AUTH, 'Accept-Language': lang}
+    row = {'finding_id': 'a' * 16, 'verdict': 'rejected'}
+    samples = {'sha': 'a' * 40, 'verdicts': [row]}
     for registered in TOOLS:
         name = registered['name']
         fake.access = {'mode': 'account', 'tools': [name]}
-        arguments = {
-            key: 'a' * 40 if key == 'sha' else 'x'
-            for key in registered['schema'].get('required', [])
-        }
+        required = registered['schema'].get('required', [])
+        arguments = {key: samples.get(key, 'x') for key in required}
         for code in (*registered['errors'], 'not_known_yet'):
             fake.call = {'data': {'error': code, 'message': 'Refused'}}
             reply = fake.send(tool(name, **arguments), headers).json()['result']

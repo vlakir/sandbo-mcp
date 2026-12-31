@@ -560,6 +560,30 @@ def test_failures_around_a_request_are_named(cli, wire, monkeypatch, capsys):
     cli('account', failed='storage_failed')
 
 
+def test_only_the_verdicts_are_a_list(cli, wire, monkeypatch, capsys):
+    session.save({'access_token': TOKEN, 'declarations_enabled': False})
+    row = {'finding_id': 'a' * 16, 'verdict': 'rejected'}
+    args = {'report_id': 'r', 'verdicts': [row]}
+    wire.side_effect = [rpc(report_id='r', recorded=1)]
+    assert cli('call', 'finding_verdicts', stdin=args)['recorded'] == 1
+    assert json.loads(wire.call_args.args[3])['params']['arguments'] == args
+    for name, bad in (
+        ('findings', args),
+        ('finding_verdicts', {'report_id': ['r'], 'verdicts': [row]}),
+        ('finding_verdicts', {'report_id': 'r', 'verdicts': [row | {'verdict': [1]}]}),
+        ('finding_verdicts', {'report_id': 'r', 'verdicts': [['x']]}),
+        # A reason stays in the chat: this client does not even send it.
+        ('finding_verdicts', {'report_id': 'r', 'verdicts': [row | {'reason': 'x'}]}),
+    ):
+        if name == 'findings':
+            cli('call', name, stdin=bad, failed='invalid_arguments')
+            continue
+        feed(monkeypatch, bad)
+        assert session.main(['call', name]) == 1
+        told = {'error': 'invalid_arguments', 'next': session.VERDICTS_STEP}
+        assert json.loads(capsys.readouterr().err) == told
+
+
 def test_every_error_of_the_tools_is_public():
     codes = {code for tool in TOOLS for code in tool['errors']}
     assert codes <= session.PUBLIC_ERRORS
