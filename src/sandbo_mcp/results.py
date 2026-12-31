@@ -8,22 +8,30 @@ from uuid import UUID
 from sandbo_mcp.exits import offer
 from sandbo_mcp.prompts import (
     consent,
+    earlier,
     fix_prompt,
     free_repeat,
+    give_back,
     limit_offer,
     look,
+    not_marked,
     nothing_found,
+    question,
     renewal_offer,
     report_gap,
     sift,
     text,
+    unfinished,
     upload_guidance,
+    why_rejected,
 )
+from sandbo_mcp.retelling import ready
 
 if TYPE_CHECKING:
     from sandbo_mcp.core import Access
 
 _RULES = ' disabled applied_count newer'
+_RETOLD = ' verdicts begin_with rest rejected_dangerous waiting waiting_dangerous unchecked unchecked_ru'
 _CHECK = (
     'report_id report_url project_id time status cached charged found parts sections'
     + _RULES
@@ -40,9 +48,11 @@ _FIELDS = {
     'upload_id upload_url expected_findings info message',
     'projects': 'projects',
     'reports': 'project reports',
-    'report': 'report_id project time sha status found verdict counts parts sections rules '
+    'report': 'report_id project time sha status found verdict counts parts verdicts '
+    'begin_with rest rejected_dangerous waiting waiting_dangerous unchecked unchecked_ru sections rules '
     'report_url' + _RULES,
-    'findings': 'report_id count findings sections' + _RULES,
+    'findings': 'report_id count findings sections report_url' + _RETOLD + _RULES,
+    'finding_verdicts': 'report_id recorded report_url' + _RETOLD,
     'fix_prompt': 'report_id findings sections',
     'compare_reports': 'status before after gaps counts categories',
     'check_project': _CHECK + ' declaration',
@@ -66,7 +76,8 @@ _BUDGET = 'used limit remaining'
 _FINDING = (
     'finding_id source rule severity path line title action revoked suspected '
     'level package version fixed_version partial_fix advisories advisories_count '
-    'places places_total routes routes_total part accepted'
+    'places places_total routes routes_total part accepted verdict '
+    'plain threat'
 )
 _COMPARISON = (
     'report_id sha rules coverage code_files input privacy_files checks manifests '
@@ -91,11 +102,15 @@ _NESTED = {
     'archive_bytes archive_files fixed_archive_url fixed_sha256 fixed_bytes '
     'fixed_files findings fixed_findings documentation',
     'findings': _FINDING,
+    'begin_with': 'title threat title_ru threat_ru label finding_ids total',
+    'rest': 'fix check law',
+    'waiting': 'finding_id title title_ru path line',
     'expected_findings': _FINDING,
     'fixed_findings': _FINDING,
     'verdict': 'red yellow question revoked',
     'counts': 'red yellow question ' + _CATEGORIES,
     'parts': 'fix check law',
+    'verdicts': 'confirmed rejected unclear left',
     'rules': 'code privacy prompts osv_layout registry_synced_at',
     'sections': _SECTIONS,
     'receipt': 'terms consented_at expires_at project_id checks_allowed scope '
@@ -252,6 +267,12 @@ def _budget_hint(data: dict[str, object], mode: str) -> None:
         data['hint'] = ', '.join(limits) + ': ' + limit_offer(guest=False)
 
 
+def _spent(data: dict[str, object]) -> bool:
+    """No check of a ZIP is left: then the offer of the limit stands alone."""
+    budgets = ('checks', 'checks_month', 'apps', 'unverified_checks_month')
+    return any(_empty(data.get(key)) for key in budgets)
+
+
 def _nothing(name: str, data: dict[str, object]) -> bool:
     """The whole report has no finding of any level; general advice is none."""
     if name == 'findings':
@@ -264,28 +285,68 @@ def _nothing(name: str, data: dict[str, object]) -> bool:
     return name == 'report' and isinstance(counts, dict) and not any(counts.values())
 
 
-def _unsure(name: str, data: dict[str, object]) -> str:
+def _left(data: dict[str, object]) -> int:
+    """Places nobody has looked at: by the conclusions, else by the parts."""
+    seen, counts = data.get('verdicts'), data.get('parts')
+    for row, key in ((seen, 'left'), (counts, 'check')):
+        if isinstance(row, dict):
+            if any(type(n) is not int or n < 0 for n in row.values()):
+                raise ValueError
+            return int(row.get(key, 0))
+    return 0
+
+
+def _dangerous(data: dict[str, object]) -> int:
+    count = data.get('waiting_dangerous', 0)
+    if type(count) is not int or count < 0:
+        raise ValueError
+    return count
+
+
+def _unsure(name: str, data: dict[str, object], *, mark: bool) -> str:
     """
     The part «Проверить»: with its places the whole errand, with its count
     where to take them. A report with places to look at never reads as a clean one.
     """
     rows = data.get('findings')
+    if 'begin_with' in data:  # The text names what is left; it may still be looked at.
+        left = _left(data)
+        if not left:
+            return ''
+        if not mark:
+            return look(left, _dangerous(data), fix=True, mark=False)
+        return (not_marked(left) + (earlier() if name == 'findings' else '')).strip()
     if name == 'findings' and isinstance(rows, list):
-        found = any(isinstance(r, dict) and r.get('part') == 'check' for r in rows)
-        return sift() if found else ''
-    counts = data.get('parts')
-    if not isinstance(counts, dict):
+        places = [r for r in rows if isinstance(r, dict) and r.get('part') == 'check']
+        if not places:
+            return ''
+        said = any('verdict' in r for r in places)
+        return sift() + give_back(mark=mark) + (earlier() if said else '')
+    count = _left(data)
+    if not count:
         return ''
-    if any(type(n) is not int or n < 0 for n in counts.values()):
-        raise ValueError
-    count = counts.get('check', 0)
-    return look(count, fix=counts.get('fix', 0)) if count else ''
+    counts = data.get('parts')
+    fix = isinstance(counts, dict) and counts.get('fix')
+    return look(count, _dangerous(data), fix=fix, mark=mark)
 
 
 def _rules_hint(
-    name: str, data: dict[str, object], *, guest: bool, whole: bool
+    name: str, data: dict[str, object], *, guest: bool, whole: bool, mark: bool
 ) -> None:
     """A local reminder to name switched-off checks and newer rules."""
+    told = ready(data) if 'begin_with' in data else ''
+    if name == 'finding_verdicts':
+        if type(data.get('recorded')) is not int:
+            raise ValueError
+        left = _left(data)
+        if left and not told:
+            data['hint'] = unfinished(left, _dangerous(data))
+            return
+        said = told or ready(data)
+        if isinstance(doubtful := data.get('rejected_dangerous'), int):
+            said += '\n\n' + why_rejected(doubtful)
+        data['hint'] = said + (not_marked(left) if left else '')
+        return
     if name == 'check_settings':
         if data.get('changes'):
             data['hint'] = text(
@@ -319,7 +380,11 @@ def _rules_hint(
         )
     sections = data.get('sections')
     code = sections.get('code') if isinstance(sections, dict) else None
-    if name in ('findings', 'check_project', 'recheck'):
+    if unsure := _unsure(name, data, mark=mark):
+        parts.append(unsure)
+    # The ready text names what was not checked in plain words; «no findings» of a
+    # partial check needs the whole warning.
+    if name in ('findings', 'check_project', 'recheck') and not data.get('begin_with'):
         if gap := report_gap(sections, guest=guest):
             parts.append(gap)
         elif data.get('status') == 'partial':
@@ -333,12 +398,10 @@ def _rules_hint(
             )
     if isinstance(code, dict) and code.get('status') == 'no_sources':
         parts.append(offer('no_sources'))
-    elif whole and _nothing(name, data):
+    elif not told and whole and _nothing(name, data):
         parts.append(nothing_found())
-    if unsure := _unsure(name, data):
-        parts.append(unsure)
-    if parts:
-        data['hint'] = ' '.join(parts)
+    if told or parts:
+        data['hint'] = '\n\n'.join(filter(None, (told, ' '.join(parts))))
 
 
 def render(
@@ -386,6 +449,8 @@ def render(
             data['hint'] = _renewal_hint(data.get('plan'), data['renewal_prompt'])
         elif 'decline_renewal' not in arguments:
             _budget_hint(data, access.mode)
+            if 'start_upload' in access.tools and not _spent(data):
+                data['hint'] = f'{data.get("hint", "")} {question()}'.strip()
     if name == 'fix_prompt':
         return fix_prompt(data, arguments)
     if name in ('start_upload', 'training_project'):
@@ -411,6 +476,7 @@ def render(
         data,
         guest=access.mode == 'guest',
         whole=not (arguments.get('severity') or arguments.get('part')),
+        mark='finding_verdicts' in access.tools,
     )
     if name == 'account' and access.mode == 'guest':
         tools = data.get('tools')

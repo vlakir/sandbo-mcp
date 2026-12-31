@@ -216,6 +216,8 @@ PUBLIC_STEPS = {
     'too_many': SETTINGS,
     'too_many_uploads': 'Finish the upload already started, or wait 15 minutes until '
     'its address expires, then call start_upload again.',
+    'too_many_verdicts': 'Not marked: nothing was saved, the earlier marks stay. Do not '
+    'say you marked it. Tell the owner the rest of your conclusions in the chat.',
     'training_disabled': PRACTICE,
     'training_limit': PRACTICE,
     'training_locked': PRACTICE,
@@ -228,6 +230,8 @@ PUBLIC_STEPS = {
     + UNCLEAR,
     'upload_unknown': 'Read upload_status. If it is pending, the ZIP has not arrived: '
     'run upload again. If it is running, wait two minutes and read it again.',
+    'verdict_not_allowed': 'Not marked: nothing was saved, do not say you marked it. Take '
+    'finding_id only from call findings with part="check" and repeat without the others.',
 }
 PUBLIC_ERRORS = frozenset(PUBLIC_STEPS)
 ONCE_MORE = (
@@ -259,6 +263,12 @@ STATUS_STEPS = {
     'upload_expired': 'The address has expired.' + SEND_AGAIN,
     'upload_invalid': 'The service did not name a reason this client knows. ' + UNCLEAR,
 }
+VERDICTS_STEP = (
+    'Pass {"report_id": "...", "verdicts": [{"finding_id": "...", "verdict": '
+    '"confirmed"}]} on stdin, or "rejected", or "unclear": up to 50, exactly two fields each. Take '
+    'finding_id from call findings with part="check". There is no field for the '
+    'reason: tell it to the owner in the chat.'
+)
 # Failures of this program itself: a code and the next step, both fixed here.
 LOCAL_STEPS = {
     'client_busy': 'Another command of this client is running. Wait for it.',
@@ -627,9 +637,26 @@ def call(state: Object, name: str, args: Object) -> Object:
     return invoke(state, name, args)
 
 
+def concluded(rows: object) -> bool:
+    """Two words about each place: nothing else leaves this computer."""
+    return isinstance(rows, list) and all(
+        isinstance(row, dict)
+        and row.keys() == {'finding_id', 'verdict'}
+        and all(isinstance(value, str) for value in row.values())
+        for row in rows
+    )
+
+
 def snapshot(state: Object, name: str, args: Object) -> str:
     """Check the arguments locally; return the digest of the ZIP to upload."""
-    require(all(isinstance(value, str) for value in args.values()))
+    # The only list: conclusions of the agent.
+    listed = args.get('verdicts') if name == 'finding_verdicts' else None
+    require(
+        all(
+            isinstance(value, str) or (value is listed and concluded(value))
+            for value in args.values()
+        )
+    )
     if name != 'start_upload':
         return ''
     if state['declarations_enabled'] is True:
@@ -801,6 +828,8 @@ def main(argv: list[str] | None = None) -> int:
         details = LocalError('unexpected_response').details
     else:
         return 0
+    if argv == ['call', 'finding_verdicts'] and details['error'] == 'invalid_arguments':
+        details['next'] = VERDICTS_STEP
     if argv == ['call', 'upload_status'] and 'reason' not in details:
         details['next'] = STATUS_STEPS.get(details['error'], details['next'])
     print(json.dumps(details), file=sys.stderr)

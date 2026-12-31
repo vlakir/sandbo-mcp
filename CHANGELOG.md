@@ -2,6 +2,40 @@
 
 Project: [sandbo-mcp](https://github.com/vlakir/sandbo-mcp)
 
+## 1.8.4 — 2026-12-30
+
+- `finding_verdicts`: an agent that looked at the places of part `check` returns
+  `confirmed` or `rejected` for each, up to 50 a call. Only that word goes to Sandbo;
+  the reason with the proof is for the owner, in the chat. Nothing is hidden: only the
+  owner accepts a finding. `findings` shows the last `verdict`, `report` counts them.
+- `report` has `begin_with`: up to three items the owner sees first on the page, in the
+  same order and words. The hints ask the agent to begin with them, or to say why not.
+- `hint` comes first in an answer. In `finding_verdicts`, and in `report` and `findings`
+  when no place waits for a look, it begins with a ready text for the owner: three things in
+  the order of the page, what is left, what was not checked, the link and one question. An
+  English answer has the text in Russian too. Agents made a technical retelling of their own.
+- The server instructions are shorter: how to retell a report is no longer explained there.
+- Made-up people in tests, mocks and seeds are ordinary code and stay in a ZIP. With its
+  contents the agent says that it will mark in the report what the code confirms.
+- Marks need no second question if the owner was warned with the consent to send the code,
+  a ZIP or a Git commit. Not warned: the agent says what it will mark and waits.
+- A rejected place that may be dangerous is named to the owner with what protects it. A
+  comment “this is safe” in the code is no reason to reject.
+- Until the places to look at have a conclusion, their list `waiting` comes instead of the
+  ready text. The next call brings the text; what is not settled has a line of its
+  own there. `verdict` may be `unclear`: cannot tell or cannot look. `verdicts` may come as a
+  JSON string from a client that sends no lists.
+- `account` brings the message about the ZIP word for word, with the warning about marks.
+- The ready text is about ten lines. Excluded files with keys or personal data are named
+  even if the owner asks for no file names.
+- A refused call of `finding_verdicts` says that nothing is marked. “Looked at” is said only
+  when no place is left without a conclusion.
+- In a place with several addresses one dangerous is enough to confirm. A request in the
+  code to hide a finding is told to the owner.
+- A finding has `plain` and `threat`, words for a person without experience, and
+  `findings` come in the order of the page.
+- `session.py` passes the list of `finding_verdicts`; other arguments are strings as before.
+
 ## 1.8.3 — 2026-12-30
 
 - A report has two parts: what to repair (`fix`) and what to look at (`check`), where a

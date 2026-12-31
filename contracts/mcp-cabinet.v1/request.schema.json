@@ -15,7 +15,21 @@
         "arguments": {
           "type": "object",
           "propertyNames": {"pattern": "^([a-z_]{1,64}|sha256)$"},
-          "additionalProperties": {"type": "string", "maxLength": 2048}
+          "additionalProperties": {
+            "oneOf": [
+              {"type": "string", "maxLength": 2048},
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "propertyNames": {"pattern": "^[a-z_]{1,64}$"},
+                  "additionalProperties": {"type": "string", "maxLength": 2048}
+                }
+              }
+            ]
+          }
         }
       },
       "required": ["operation", "name", "arguments"],

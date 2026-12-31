@@ -7,5 +7,6 @@
   {"operation": "call", "name": "report", "arguments": {"report_id": "report1"}},
   {"operation": "call", "name": "report", "arguments": {"report_id": "report1", "include": "receipt"}},
   {"operation": "call", "name": "findings", "arguments": {"report_id": "report1", "include": "advisories"}},
+  {"operation": "call", "name": "finding_verdicts", "arguments": {"report_id": "report1", "verdicts": [{"finding_id": "0123456789abcdef", "verdict": "confirmed"}, {"finding_id": "0123456789ab", "verdict": "rejected"}, {"finding_id": "0123456789ac", "verdict": "unclear"}]}},
   {"operation": "call", "name": "compare_reports", "arguments": {"before": "a", "after": "b"}}
 ]

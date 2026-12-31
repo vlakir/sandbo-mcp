@@ -49,6 +49,8 @@ ENGLISH = {
         'in the browser used to approve access. No source code or secret values. '
         'disabled lists checks switched off for this report (critical first), '
         'applied_count counts the rules applied, newer lists rules added after it. '
+        'Until a place to look at has a conclusion, their list waiting comes instead '
+        'of the ready text. '
         'include=receipt adds the whole signed guest receipt: only if the owner '
         'wants to save it.'
     ),
@@ -61,6 +63,15 @@ ENGLISH = {
         'dependency has package, version, fixed_version (null: no version closes '
         'every advisory), advisories_count and up to three main advisories; '
         'include=advisories lists them all.'
+    ),
+    'finding_verdicts': (
+        'Return what you concluded about the part=check places of a report after '
+        'you looked at them in the code: up to 50 a call, each with exactly two '
+        'fields, finding_id and verdict (confirmed: there is a hole, rejected: there '
+        'is none, unclear: you cannot tell or cannot look). Name every place. Tell the owner the reason with the proof '
+        'in the chat: Sandbo neither takes nor keeps it. Mark at once if you '
+        'warned the owner with the consent to send the code and they did not object. A repeated verdict replaces the earlier one. The finding stays visible: only '
+        'the owner can accept or remove it. One wrong verdict: none is saved.'
     ),
     'fix_prompt': (
         'Prepare a prompt for one finding by finding_id or for up to 20 red findings '
@@ -80,7 +91,9 @@ ENGLISH = {
     'check_project': (
         'Check the branch tip or a specific commit (sha) of a Git project. For '
         'unverified public projects this counts toward both checks_month and '
-        'unverified_checks_month. Always get separate consent to share code. Check '
+        'unverified_checks_month. Always get separate consent to share code and add: '
+        '“After the check I will look at the doubtful places in your code and mark in '
+        'the report what is confirmed.” Check '
         'account.declarations_enabled: if false, omit ownership and repo_name. '
         'If true, only after an explicit yes for this project and '
         'commit, send ownership=declared-v1 with the full sha and repo_name='
@@ -257,7 +270,8 @@ TOOLS: list[dict[str, object]] = [
         'секретов. '
         'disabled — проверки, отключённые для этого отчёта (критичные первыми), '
         'applied_count — число применённых правил, newer — правила, появившиеся '
-        'после отчёта. include=receipt — подписанная гостевая квитанция целиком, '
+        'после отчёта. Пока о местах «Проверить» нет ни одного вывода, вместо готового '
+        'текста приходит их список waiting. include=receipt — подписанная гостевая квитанция целиком, '
         'только если владелец хочет её сохранить.',
         'arguments': ['report_id', 'include'],
         'errors': [
@@ -297,6 +311,56 @@ TOOLS: list[dict[str, object]] = [
                 'include': {'type': 'string', 'enum': ['advisories']},
             },
             'required': ['report_id'],
+            'additionalProperties': False,
+        },
+    },
+    {
+        'name': 'finding_verdicts',
+        'description': 'Вернуть выводы о местах «Проверить» (part=check) отчёта, '
+        'когда ты сам посмотрел их в коде: до 50 за вызов, у каждого ровно два поля — '
+        'finding_id и verdict (confirmed — дыра есть, rejected — нет, unclear — не '
+        'разобрал или посмотреть нельзя). Назови каждое место. Причину с доказательством скажи владельцу в чате: Sandbo её не '
+        'принимает и не хранит. Отмечай сразу, если предупредил владельца '
+        'вместе с согласием на отправку кода и он не возразил. '
+        'Повторный вывод заменяет прежний. '
+        'Находка остаётся видимой: принять или убрать её может только владелец. '
+        'Ошибка в одном выводе — не сохранён ни один.',
+        'arguments': ['report_id', 'verdicts'],
+        'errors': [
+            'invalid_arguments',
+            'service_unavailable',
+            'not_found',
+            'login_required',
+            'finding_not_found',
+            'verdict_not_allowed',
+            'too_many_verdicts',
+        ],
+        'schema': {
+            'type': 'object',
+            'properties': {
+                'report_id': {'type': 'string', 'maxLength': 128},
+                'verdicts': {
+                    'type': 'array',
+                    'minItems': 1,
+                    'maxItems': 50,
+                    'items': {
+                        'type': 'object',
+                        'properties': {
+                            'finding_id': {
+                                'type': 'string',
+                                'pattern': '^[0-9a-f]{12,16}$',
+                            },
+                            'verdict': {
+                                'type': 'string',
+                                'enum': ['confirmed', 'rejected', 'unclear'],
+                            },
+                        },
+                        'required': ['finding_id', 'verdict'],
+                        'additionalProperties': False,
+                    },
+                },
+            },
+            'required': ['report_id', 'verdicts'],
             'additionalProperties': False,
         },
     },
@@ -369,7 +433,9 @@ TOOLS: list[dict[str, object]] = [
         'description': 'Проверить Git-проект по project_id: вершину ветки или '
         'указанный коммит sha, как «Проверить сейчас» в кабинете. '
         'Неподтверждённый публичный проект тратит обе квоты (checks_month и '
-        'unverified_checks_month). Всегда отдельно получи согласие на передачу кода. '
+        'unverified_checks_month). Всегда отдельно получи согласие на передачу кода, '
+        'добавь: «После проверки я посмотрю сомнительные места в твоём коде и отмечу '
+        'в отчёте, что подтвердилось». '
         'Проверь account.declarations_enabled: при false пропусти ownership и '
         'repo_name. При true только после явного «да» для этого проекта '
         'и коммита передай ownership=declared-v1 с полным sha и repo_name='

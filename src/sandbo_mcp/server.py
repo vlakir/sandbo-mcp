@@ -75,7 +75,7 @@ def _public() -> dict[str, dict[str, object]]:
                 'prompts': {'listChanged': False},
                 'resources': {'subscribe': False, 'listChanged': False},
             },
-            'serverInfo': {'name': 'sandbo', 'version': '1.8.3'},
+            'serverInfo': {'name': 'sandbo', 'version': '1.8.4'},
             'instructions': prompts.instructions(),
         },
         'ping': {},
@@ -145,9 +145,11 @@ def _result(ident: object, result: dict[str, object]) -> JSONResponse:
     )
 
 
-def _error(ident: object, code: int, message: str, status: int = 200) -> JSONResponse:
+def _error(
+    ident: object, code: int, message: str, status: int = 200, *, tool: str = ''
+) -> JSONResponse:
     # Clients show the model only `message` of a protocol error.
-    hint = offer('invalid_arguments' if code == -32602 else 'bad_request')
+    hint = offer('invalid_arguments' if code == -32602 else 'bad_request', tool)
     message = prompts.text(message, RUSSIAN_ERRORS[message]) + '. ' + hint
     return JSONResponse(
         {'jsonrpc': '2.0', 'id': ident, 'error': {'code': code, 'message': message}},
@@ -157,6 +159,8 @@ def _error(ident: object, code: int, message: str, status: int = 200) -> JSONRes
 
 
 def _tool_result(payload: dict[str, object]) -> dict[str, object]:
+    if 'hint' in payload:  # Read first, and never cut off with a long answer.
+        payload = {'hint': payload['hint'], **payload}
     prompt = payload.get('prompt')
     if isinstance(prompt, str) and prompt:
         text = prompt
@@ -310,13 +314,23 @@ async def _private(
         return _error(ident, -32602, 'Unknown tool')
     if name not in access.tools:
         return _refusal(HTTPStatus.FORBIDDEN)
+    if isinstance(args, dict) and isinstance(rows := args.get('verdicts'), str):
+        # The temporary client before 1.8.4 sends only strings, some models too.
+        try:
+            args = {**args, 'verdicts': json.loads(rows)}
+        except ValueError, RecursionError:
+            return _error(ident, -32602, 'Invalid arguments', tool=name)
     if (
         not isinstance(args, dict)
         or not VALIDATORS[name].is_valid(args)
         or (access.mode == 'guest' and 'decline_renewal' in args)
-        or any(not v.isprintable() or len(v) > MAX_ARGUMENT for v in args.values())
+        or any(
+            not v.isprintable() or len(v) > MAX_ARGUMENT
+            for v in args.values()
+            if isinstance(v, str)
+        )
     ):
-        return _error(ident, -32602, 'Invalid arguments')
+        return _error(ident, -32602, 'Invalid arguments', tool=name)
     data = await core.call(bearer, name, args)
     return _result(ident, _tool_result(render(access, name, args, data)))
 
